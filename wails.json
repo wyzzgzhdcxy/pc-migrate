@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "计划任务备份还原",
+  "outputfilename": "pc-migrate",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "wailsjsdir": "frontend/src",
+  "author": {
+    "name": "wangchaojun",
+    "email": ""
+  },
+  "info": {
+    "companyName": "wangchaojun",
+    "productName": "一键换机工具",
+    "productVersion": "1.0.0",
+    "comments": "Windows 计划任务与主目录配置备份/还原工具"
+  }
+}
