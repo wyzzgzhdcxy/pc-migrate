@@ -119,7 +119,7 @@ func (a *App) ListHomeBackups() []core.HomeBackupInfo {
 
 // ==================== 程序目录 tar 备份相关方法 ====================
 
-// BackupPrograms 用 tar 命令快速打包 E:\application 到 exe 所在目录 backup/application/。
+// BackupPrograms 用 tar 命令快速打包 D:\application 到 exe 所在目录 backup/application/。
 func (a *App) BackupPrograms() core.ProgramBackupResult {
 	return core.BackupPrograms()
 }
@@ -159,12 +159,12 @@ func (a *App) RestorePrograms(archivePath, targetDir string) core.ProgramRestore
 	return core.RestorePrograms(archivePath, targetDir)
 }
 
-// ListRunningAppProcesses 列出当前 E:\application 下正在运行的进程（按路径过滤）。
+// ListRunningAppProcesses 列出当前 D:\application 下正在运行的进程（按路径过滤）。
 func (a *App) ListRunningAppProcesses() core.AppProcessesResult {
 	return core.ListRunningAppProcesses()
 }
 
-// KillAppProcesses 杀掉 E:\application 下所有能杀的进程，返回剩余。
+// KillAppProcesses 杀掉 D:\application 下所有能杀的进程，返回剩余。
 func (a *App) KillAppProcesses() core.AppProcessesResult {
 	return core.KillAppProcesses()
 }

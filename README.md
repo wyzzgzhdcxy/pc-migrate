@@ -81,15 +81,15 @@ wails build
 ### 程序目录（左右双栏）
 
 - **左栏**
-  - **详情（信息卡片）**：源目录 `E:\application`、备份根、归档命名规则
-  - **打包**：点「开始打包」→ 先检测 `E:\application` 下运行中的进程（会弹窗确认）
+  - **详情（信息卡片）**：源目录 `D:\application`、备份根、归档命名规则
+  - **打包**：点「开始打包」→ 先检测 `D:\application` 下运行中的进程（会弹窗确认）
     → 用 `tar.exe` 无压缩打包到 `<exe-dir>\backup\application\application_<时间戳>.tar`
 - **右栏**
   - **还原**：**先选目标盘符** → 点「开始还原」→ 弹预览（覆盖 / 新建清单）→ 确认后才解压
 
 #### 还原目标盘符（跨机必需）
 
-源目录假定在 `E:\application`。新机器上可能根本没有 E 盘，所以还原前必须选落点。
+源目录假定在 `D:\application`。新机器上可能根本没有 D 盘，所以还原前必须选落点。
 
 **只允许还原到「本地固定盘」，且不含 C 盘。** 明确排除：
 
@@ -191,11 +191,11 @@ _meta.txt                      ← 备份时间/来源/还原命令
 ### 2. 程序绝对路径 — 已按盘符规则自动兜底
 
 ```
-E:\application\我的工具箱\WSL服务助手.exe
-D:\myData\badger\ddmc\update_data.bat
+E:\legacy\tool\run.exe
+D:\application\w_cmd\make.bat
 ```
 
-跨机器最常见的情况是：源机器的程序装在 E 盘，新机器上没有 E 盘（或装在别处）。
+跨机器最常见的情况是：源机器的程序装在非 C/D 盘，新机器上压根没有那个盘符（或装在别处）。
 任务照样能注册成功，但到点就是跑不起来。
 
 规则很简单（`core/pathfix.go`）：
@@ -216,13 +216,12 @@ D:\myData\badger\ddmc\update_data.bat
 
 ### 3. 环境变量里的程序路径 — 还原时自动兜底
 
-环境变量里有大量指向 E 盘的绝对路径，跨机后会全部失效：
+环境变量里有大量指向程序目录的绝对路径，换机后若盘符不同会全部失效：
 
 ```
-GOROOT      = E:\application\golang\go
-MAVEN_HOME  = E:\application\apache-maven-3.9.14
-CARGO_HOME  = E:\application\rust\cargo
-Path        = C:\Windows;E:\application\golang\go\bin;...
+MAVEN_HOME  = D:\application\apache-maven-3.9.14
+CARGO_HOME  = D:\application\rust\cargo
+Path        = C:\Windows;D:\application\java\jdk-21.0.12.1\bin;...
 ```
 
 还原系统配置时，程序会逐条检查 `.reg` 里的绝对路径，规则与计划任务完全一致：
@@ -362,14 +361,14 @@ pc-migrate/
 
 | 方法 | 说明 |
 |---|---|
-| `BackupPrograms()` | 打包 `E:\application` 为 `.tar` |
+| `BackupPrograms()` | 打包 `D:\application` 为 `.tar` |
 | `ListProgramBackups()` | 列出 `application/` 下所有 `.tar` |
 | `ListProgramDrives(archSize)` | 枚举可选盘（**本地固定盘且非 C 盘**）+ 建议落点 |
 | `DefaultProgramRestoreDir()` | 默认落点：源盘在线用源盘，否则推荐的固定盘 |
 | `ValidateProgramTarget(dir)` | 校验目标目录（拒 C 盘 / 移动盘 / 不存在的盘） |
 | `PreviewProgramRestore(arch, targetDir)` | 预览覆盖 / 新建清单 |
 | `RestorePrograms(arch, targetDir)` | 解压到 targetDir（为空用默认落点） |
-| `ListRunningAppProcesses()` | 列出 `E:\application` 下运行中的进程 |
+| `ListRunningAppProcesses()` | 列出 `D:\application` 下运行中的进程 |
 | `KillAppProcesses()` | 杀这些进程，返回剩余 |
 
 ### 主目录配置

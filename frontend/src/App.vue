@@ -357,7 +357,7 @@
             <section class="info-card">
               <div class="info-row">
                 <span class="info-key">源目录</span>
-                <span class="info-val mono">E:\application</span>
+                <span class="info-val mono">{{ programsSourceDir }}</span>
               </div>
               <div class="info-row">
                 <span class="info-key">备份根</span>
@@ -381,7 +381,7 @@
                 </span>
                 <div>
                   <div class="pane-title">打包</div>
-                  <div class="pane-desc">把 E:\application 打包成 .tar 归档</div>
+                  <div class="pane-desc">把 {{ programsSourceDir }} 打包成 .tar 归档</div>
                 </div>
               </div>
 
@@ -817,8 +817,15 @@
       <div v-if="previewTargetShifted" class="warn">
         目标盘与源目录不同：
         <code>{{ programsSourceDir }}</code> → <code>{{ programsPreview.targetDir }}</code>。
-        若系统配置里的环境变量指向 <code>{{ programsSourceDrive }}</code>，
-        还原系统配置时会自动改写到 <code>{{ targetDriveLetter }}</code> 的同路径（存在才改）。
+        <template v-if="targetDriveLetter === envFallbackDrive">
+          若系统配置里的环境变量指向 <code>{{ programsSourceDrive }}</code>，
+          还原系统配置时会自动改写到 <code>{{ envFallbackDrive }}</code> 的同路径（存在才改）。
+        </template>
+        <template v-else>
+          环境变量指向 <code>{{ programsSourceDrive }}</code> 的路径
+          <b>不会</b>被自动改写到 <code>{{ targetDriveLetter }}</code> ——
+          路径兜底只支持改写到 <code>{{ envFallbackDrive }}</code> 盘，还原系统配置后需人工调整。
+        </template>
       </div>
 
       <div class="pv-summary">
@@ -861,7 +868,7 @@
     >
       <div class="pv-hd">
         备份前检测到 <b>{{ programsProcessList.length }}</b> 个
-        从 <code>E:\application</code> 启动的进程正在运行。
+        从 <code>{{ programsSourceDir }}</code> 启动的进程正在运行。
         这些程序打开的 <code>*.exe</code> 在备份期间可能被锁，
         杀进程会丢失未保存的工作，请确认后再继续。
       </div>
@@ -990,8 +997,8 @@ import {
 } from './wailsjs/go/main/App'
 
 // 程序目录还原：源目录与兜底盘符（与 Go 侧 core/pathfix.go 保持一致）
-const programsSourceDir = 'E:\\application'
-const programsSourceDrive = 'E:'
+const programsSourceDir = 'D:\\application'
+const programsSourceDrive = 'D:'
 const envFallbackDrive = 'D:'
 
 // 计划任务备份：固定只备份 my_task 任务组（避免误选）
@@ -1431,7 +1438,7 @@ async function doProgramsBackup(skip = false) {
     skipProcessCheck.value = false
     programsChecking.value = true   // 打开按钮 spinner
     const toast = ElMessage({
-      message: '正在检测 E:\\application 下运行中的进程…',
+      message: `正在检测 ${programsSourceDir} 下运行中的进程…`,
       type: 'info',
       duration: 0,                  // 不自动关
       showClose: false,

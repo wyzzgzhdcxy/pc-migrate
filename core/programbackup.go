@@ -18,7 +18,7 @@ import (
 //
 // 用户指定的程序目录用 tar 命令打包备份（无压缩，追求速度）：
 //
-//	源目录：   E:\application
+//	源目录：   D:\application
 //	备份目录： <exe-dir>\backup\application\
 //	归档文件： <备份目录>\application_<时间戳>.tar
 //
@@ -27,10 +27,10 @@ import (
 
 const (
 	programsSubdirName = "application"
-	defaultProgramsSrc  = `E:\application`
+	defaultProgramsSrc  = `D:\application`
 
 	// programsDirLeaf application 这一层的目录名（盘符之外的部分）。
-	// 源目录 E:\application → 盘符无关的末段 "application"。
+	// 源目录 D:\application → 盘符无关的末段 "application"。
 	programsDirLeaf = "application"
 )
 
@@ -71,7 +71,7 @@ type DriveInfo struct {
 	DriveType  string `json:"driveType"`  // 固定 / 可移动 / 网络 / 光驱 / 内存盘
 	TotalBytes int64  `json:"totalBytes"` // 总容量
 	FreeBytes  int64  `json:"freeBytes"`  // 剩余空间
-	TargetDir  string `json:"targetDir"`  // 还原落点，如 "E:\application"
+	TargetDir  string `json:"targetDir"`  // 还原落点，如 "D:\application"
 	Default    bool   `json:"default"`    // 是否为源目录所在盘（首选）
 	Suggested  bool   `json:"suggested"`  // 源盘不可用时的推荐盘（有足够空间且同级目录存在）
 	HasAppDir  bool   `json:"hasAppDir"`  // 该盘下 application 目录已存在
@@ -149,7 +149,7 @@ func splitDrive(p string) (drive, rest string, ok bool) {
 	return strings.ToUpper(m[1]) + ":", m[2], true
 }
 
-// sourceDirDrive 返回源目录（E:\application）所在盘符；解析失败时回退 C:。
+// sourceDirDrive 返回源目录（D:\application）所在盘符；解析失败时回退 C:。
 func sourceDirDrive() string {
 	d, _, ok := splitDrive(defaultProgramsSrc)
 	if !ok {
@@ -159,7 +159,7 @@ func sourceDirDrive() string {
 }
 
 // targetDirOnDrive 把源目录的「盘符 + 末段目录名」映射到指定盘符。
-// E:\application + "D:" → D:\application
+// D:\application + "E:" → E:\application
 func targetDirOnDrive(letter string) string {
 	letter = normalizeDrive(letter)
 	return filepath.Join(letter+`\`, programsDirLeaf)
@@ -228,7 +228,7 @@ func readDriveRows() []driveRow {
 // U 盘 / 移动硬盘 / 网络盘 / 光驱 / 内存盘 / C 盘都不出现。
 //
 // 默认落点规则：
-//   - 源目录盘（E:）在线 → 默认选它（与源机一致，环境变量里的 E: 路径无需改写）
+//   - 源目录盘（D:）在线 → 默认选它（与源机一致，环境变量里的 D: 路径无需改写）
 //   - 源盘不在线 → 推荐「已有 application 目录」的固定盘，否则任意有足够空间的固定盘
 //
 // 容量判断：归档解压后至少需要 archSize，另留 1GB 余量。
@@ -698,7 +698,7 @@ func parseProcesses(raw []byte, res *AppProcessesResult) {
 	}
 }
 
-// BackupPrograms 把 E:\application 打包成 tar 归档。
+// BackupPrograms 把 D:\application 打包成 tar 归档。
 //
 // 每次备份前先清空 application/ 下所有旧 tar，保证只有一份最新。
 func BackupPrograms() ProgramBackupResult {
