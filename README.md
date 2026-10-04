@@ -80,16 +80,42 @@ wails build
 
 ### 程序目录（左右双栏）
 
+程序目录支持**多个源目录**，配置在 `core/programbackup.go` 的 `programSources`：
+
+| Leaf | 源目录 | 内容 |
+|---|---|---|
+| `application` | `D:\application` | 各种工具与 SDK（约 15.9 GB） |
+| `app_mgr` | `D:\app_mgr` | 自建小工具 + 安装包存档（约 5.9 GB） |
+
+每个源目录**各打一个独立的 tar**，不合并：
+
+```
+<exe-dir>\backup\
+├── application\application_20261004_143000.tar   ← D:\application 的内容
+└── app_mgr\app_mgr_20261004_143000.tar           ← D:\app_mgr 的内容
+```
+
+归档里存的是**源目录的内容**（不是含源目录名的那一层），所以还原时
+「解压到哪个目录」由目标根目录 + 归档所属的 Leaf 拼出来，与源目录在哪个盘无关。
+
 - **左栏**
-  - **详情（信息卡片）**：源目录 `D:\application`、备份根、归档命名规则
-  - **打包**：点「开始打包」→ 先检测 `D:\application` 下运行中的进程（会弹窗确认）
-    → 用 `tar.exe` 无压缩打包到 `<exe-dir>\backup\application\application_<时间戳>.tar`
+  - **详情（信息卡片）**：逐行列出各源目录（不存在的标红「不存在」）、备份根、归档命名规则
+  - **打包**：点「开始打包」→ 先检测各源目录下运行中的进程（会弹窗确认）
+    → 逐个用 `tar.exe` 无压缩打包，打包结果按目录分行显示
 - **右栏**
+  - **当前备份**：按源目录分组列出全部归档，**单选**其中一个用于还原
   - **还原**：**先选目标盘符** → 点「开始还原」→ 弹预览（覆盖 / 新建清单）→ 确认后才解压
+
+#### 进程检测会排除 pc-migrate 自身
+
+生产部署后 exe 就在 `D:\app_mgr\my\pc-migrate.exe`，而 `D:\app_mgr` 是备份源目录之一。
+若不排除，点一次「关闭进程并备份」会**先把正在执行备份的 pc-migrate 自己杀掉**。
+`core/programbackup.go` 的 `procWhereClausePS` 用两道保险排除自身：
+按 PID（`os.Getpid()`）与按 exe 绝对路径（`os.Executable()`）。
 
 #### 还原目标盘符（跨机必需）
 
-源目录假定在 `D:\application`。新机器上可能根本没有 D 盘，所以还原前必须选落点。
+源目录假定在 `D:\application` 与 `D:\app_mgr`。新机器上可能根本没有 D 盘，所以还原前必须选落点。
 
 **只允许还原到「本地固定盘」，且不含 C 盘。** 明确排除：
 
@@ -107,20 +133,24 @@ wails build
 | 元素 | 说明 |
 |---|---|
 | 盘符列表 | 只列本地固定盘（`Win32_LogicalDisk.DriveType=3`），显示卷标、类型、可用容量 |
-| 源盘标记 | 源目录所在盘在线时标「源盘」并默认选中 |
-| 推荐标记 | 源盘不在线时，推荐「已有 application 目录」的固定盘，否则任意有足够空间的固定盘 |
+| 源盘标记 | 任一源目录所在盘在线时标「源盘」并默认选中 |
+| 推荐标记 | 源盘不在线时，推荐「已有同名落点目录」的固定盘，否则任意有足够空间的固定盘 |
 | 空间提示 | 剩余空间 < 归档大小 + 1GB 时整行标红并说明 |
-| 目标目录 | 自动填成 `<盘符>\application`，可手改；手改非法（C 盘/移动盘/不存在的盘）时输入框标红并提示，还原按钮置灰 |
+| 已存在标记 | 该盘下已存在某个源目录的落点时，标「已有 application」/「已有 app_mgr」 |
+| 目标根目录 | 自动填成 `<盘符>\`（**不含**末段目录名），可手改；下面实时显示选中归档的实际落点 |
+
+盘符选择只决定**目标根目录**，各归档的末段目录名由它自己所属的 Leaf 决定，
+所以一次还原只影响一个目录，还原 `application` 失败不影响 `app_mgr`。
 
 两处都做校验：前端用 `ValidateProgramTarget` 做实时提示，后端在
 `PreviewProgramRestore` / `RestorePrograms` 里**再校验一次**——
 即使有人手输路径或直接调接口，也不会落到 C 盘或移动盘。
 
-选中的盘符不是源盘时，预览弹窗会提示：
-还原系统配置时会把指向 `E:` 的环境变量路径改写到该盘的同路径（存在才改）。
+选中的盘符不在任何源目录所在盘上时，预览弹窗会提示：
+还原系统配置时，环境变量里的路径兜底只会改写到 `D:` 盘，不会改写到所选的其它盘。
 
-后端对应 `ListProgramDrives(archSize)` / `DefaultProgramRestoreDir()` / `ValidateProgramTarget(dir)`，
-`PreviewProgramRestore` / `RestorePrograms` 都接受 `targetDir`（只传 `"D:"` 也会自动补成 `D:\application`）。
+后端对应 `ListProgramDrives(archSize)` / `DefaultProgramRestoreDir()` / `ValidateProgramTarget(baseDir)`，
+`PreviewProgramRestore` / `RestorePrograms` 都接受 `targetDir`（只传 `"D:"` 也会自动补成 `D:\`）。
 
 ### 系统配置（左右双栏）
 

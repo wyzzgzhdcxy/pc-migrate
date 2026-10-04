@@ -30,6 +30,8 @@ export function ListProgramBackups():Promise<Array<core.ProgramBackupInfo>>;
 
 export function ListProgramDrives(arg1:number):Promise<Array<core.DriveInfo>>;
 
+export function ListProgramSources():Promise<Array<core.ProgramSourceInfo>>;
+
 export function ListRunningAppProcesses():Promise<core.AppProcessesResult>;
 
 export function ListSystemBackups():Promise<Array<core.SystemBackupInfo>>;

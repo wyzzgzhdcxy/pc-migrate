@@ -119,12 +119,18 @@ func (a *App) ListHomeBackups() []core.HomeBackupInfo {
 
 // ==================== 程序目录 tar 备份相关方法 ====================
 
-// BackupPrograms 用 tar 命令快速打包 D:\application 到 exe 所在目录 backup/application/。
+// BackupPrograms 用 tar 命令把每个程序源目录各打一个包，
+// 产物落在 exe 所在目录 backup\<Leaf>\ 下。
 func (a *App) BackupPrograms() core.ProgramBackupResult {
 	return core.BackupPrograms()
 }
 
-// ListProgramBackups 列出 application/ 下所有 .tar 快照。
+// ListProgramSources 列出参与备份的程序源目录及本机存在性（供前端渲染详情卡片）。
+func (a *App) ListProgramSources() []core.ProgramSourceInfo {
+	return core.ListProgramSources()
+}
+
+// ListProgramBackups 列出所有源目录备份子目录下的 .tar 快照（按源目录分组）。
 func (a *App) ListProgramBackups() []core.ProgramBackupInfo {
 	return core.ListProgramBackups()
 }
@@ -136,12 +142,12 @@ func (a *App) ListProgramDrives(archSize int64) []core.DriveInfo {
 	return core.ListProgramDrives(archSize)
 }
 
-// DefaultProgramRestoreDir 返回程序目录还原的默认落点（源盘在线用源盘，否则推荐的固定盘）。
+// DefaultProgramRestoreDir 返回程序目录还原的默认**根目录**（通常是源目录所在盘根）。
 func (a *App) DefaultProgramRestoreDir() string {
 	return core.DefaultProgramRestoreDir()
 }
 
-// ValidateProgramTarget 校验还原目标目录是否允许（本地固定盘且非 C 盘）。
+// ValidateProgramTarget 校验还原目标**根目录**是否允许（本地固定盘且非 C 盘）。
 // 返回 (是否允许, 拒绝原因)；允许时原因为空串。
 func (a *App) ValidateProgramTarget(target string) core.TargetCheck {
 	ok, reason := core.ValidateProgramTarget(target)
@@ -149,22 +155,23 @@ func (a *App) ValidateProgramTarget(target string) core.TargetCheck {
 }
 
 // PreviewProgramRestore 预览 tar 还原时的覆盖 / 新建情况。
-// targetDir 为空时用默认落点；只给盘符（"D:"）时自动补成 "D:\application"。
+// targetDir 是目标根目录：为空时用默认落点；只给盘符（"D:"）时自动补成 "D:\"。
+// 归档实际解压到 <targetDir>\<归档所属 Leaf>。
 func (a *App) PreviewProgramRestore(archivePath, targetDir string) core.ProgramPreviewResult {
 	return core.PreviewProgramRestore(archivePath, targetDir)
 }
 
-// RestorePrograms 把 .tar 解压到 targetDir（为空则用默认落点）。
+// RestorePrograms 把 .tar 解压到 <targetDir>\<归档所属 Leaf>（targetDir 为空则用默认根目录）。
 func (a *App) RestorePrograms(archivePath, targetDir string) core.ProgramRestoreResult {
 	return core.RestorePrograms(archivePath, targetDir)
 }
 
-// ListRunningAppProcesses 列出当前 D:\application 下正在运行的进程（按路径过滤）。
+// ListRunningAppProcesses 列出所有程序源目录下正在运行的进程（不含本程序自身）。
 func (a *App) ListRunningAppProcesses() core.AppProcessesResult {
 	return core.ListRunningAppProcesses()
 }
 
-// KillAppProcesses 杀掉 D:\application 下所有能杀的进程，返回剩余。
+// KillAppProcesses 杀掉程序源目录下所有能杀的进程（不含本程序自身），返回剩余。
 func (a *App) KillAppProcesses() core.AppProcessesResult {
 	return core.KillAppProcesses()
 }

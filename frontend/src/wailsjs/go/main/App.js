@@ -58,6 +58,10 @@ export function ListProgramDrives(arg1) {
   return window['go']['main']['App']['ListProgramDrives'](arg1);
 }
 
+export function ListProgramSources() {
+  return window['go']['main']['App']['ListProgramSources']();
+}
+
 export function ListRunningAppProcesses() {
   return window['go']['main']['App']['ListRunningAppProcesses']();
 }

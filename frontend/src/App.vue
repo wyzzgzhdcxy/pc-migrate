@@ -355,21 +355,28 @@
           <div class="col-left">
             <!-- 详情 -->
             <section class="info-card">
-              <div class="info-row">
+              <div class="info-row" v-for="s in programSources" :key="s.leaf">
+                <span class="info-key">
+                  源目录
+                  <el-tag v-if="!s.exists" size="small" type="danger" effect="plain">不存在</el-tag>
+                </span>
+                <span class="info-val mono">{{ s.dir }}</span>
+              </div>
+              <div class="info-row" v-if="!programSources.length">
                 <span class="info-key">源目录</span>
-                <span class="info-val mono">{{ programsSourceDir }}</span>
+                <span class="info-val">未配置</span>
               </div>
               <div class="info-row">
                 <span class="info-key">备份根</span>
-                <span class="info-val mono">{{ backupDir }}\application\</span>
+                <span class="info-val mono">{{ backupDir }}\&lt;目录名&gt;\</span>
               </div>
               <div class="info-row">
                 <span class="info-key">归档名</span>
-                <span class="info-val mono">application_YYYYMMDD_HHMMSS.tar</span>
+                <span class="info-val mono">&lt;目录名&gt;_YYYYMMDD_HHMMSS.tar</span>
               </div>
               <div class="info-tip">
-                用 <code>tar.exe</code>（Win10 1803+ 自带 bsdtar）直接打包，无压缩，
-                速度优先。每次备份保留一份，按时间戳命名。
+                每个源目录各打一个 <code>tar.exe</code> 归档（Win10 1803+ 自带 bsdtar），
+                无压缩，速度优先。每个目录每次备份只保留一份，按时间戳命名。
               </div>
             </section>
 
@@ -381,7 +388,9 @@
                 </span>
                 <div>
                   <div class="pane-title">打包</div>
-                  <div class="pane-desc">把 {{ programsSourceDir }} 打包成 .tar 归档</div>
+                  <div class="pane-desc">
+                    把 {{ programSources.length }} 个程序目录各打一个 .tar 归档
+                  </div>
                 </div>
               </div>
 
@@ -403,6 +412,18 @@
                   :class="programsBackupOK ? 'ok' : 'err'"
                 >
                   {{ programsBackupMsg }}
+                  <div v-if="programsBackupResults.length" class="err-detail">
+                    <div class="path-hd">各目录结果：</div>
+                    <div
+                      v-for="(r, i) in programsBackupResults"
+                      :key="'br' + i"
+                      class="path-line"
+                      :class="{ 'path-bad': !r.ok }"
+                    >
+                      {{ r.sourceDir }} →
+                      {{ r.ok ? `${humanSize(r.size)} · ${r.duration}` : r.message }}
+                    </div>
+                  </div>
                   <div v-if="programsBackupErrors.length" class="err-detail">
                     <div class="path-hd">错误详情：</div>
                     <div
@@ -426,20 +447,35 @@
               </span>
               <div>
                 <div class="pane-title">还原</div>
-                <div class="pane-desc">把 .tar 解压到指定盘符的 application 目录</div>
+                <div class="pane-desc">把选中的归档解压到目标盘符的同名目录</div>
               </div>
             </div>
 
             <div class="field">
-              <label>当前备份</label>
-              <div class="fixed-group" v-if="programsBackups.length > 0">
-                <code class="grp-name">{{ programsBackups[0].filename }}</code>
-                <span class="grp-tip">
-                  {{ programsBackups[0].modTime }} · {{ humanSize(programsBackups[0].size) }}
-                </span>
+              <label>
+                当前备份
+                <span class="lbl-hint">每个源目录各一份，选中哪个就还原哪个</span>
+              </label>
+              <div v-if="programArchiveGroups.length > 0" class="archive-picker">
+                <div v-for="g in programArchiveGroups" :key="g.leaf" class="archive-group">
+                  <div class="grp-name mono">{{ g.sourceDir }}</div>
+                  <label
+                    v-for="it in g.items"
+                    :key="it.path"
+                    class="drive-item"
+                    :class="{ 'is-checked': programsRestorePath === it.path }"
+                  >
+                    <el-radio v-model="programsRestorePath" :value="it.path">
+                      <span class="mono">{{ it.filename }}</span>
+                      <span class="grp-tip">
+                        {{ it.modTime }} · {{ humanSize(it.size) }}
+                      </span>
+                    </el-radio>
+                  </label>
+                </div>
               </div>
               <div class="tip" v-else-if="!loadingProgramBackups">
-                {{ backupDir }}\application\ 下暂无归档，请先打包
+                {{ backupDir }}\ 下暂无归档，请先打包
               </div>
             </div>
 
@@ -470,7 +506,13 @@
                     </span>
                     <el-tag v-if="d.default" size="small" type="primary" effect="light">源盘</el-tag>
                     <el-tag v-else-if="d.suggested" size="small" type="success" effect="light">推荐</el-tag>
-                    <el-tag v-if="d.hasAppDir" size="small" effect="plain">已有 application</el-tag>
+                    <el-tag
+                      v-for="t in d.targets || []"
+                      :key="t.leaf"
+                      v-show="t.exists"
+                      size="small"
+                      effect="plain"
+                    >已有 {{ t.leaf }}</el-tag>
                     <span v-if="d.note && !d.default" class="drive-note">{{ d.note }}</span>
                   </el-radio>
                 </label>
@@ -485,7 +527,10 @@
               </div>
 
               <div class="field" style="margin-top: 12px; margin-bottom: 0;">
-                <label style="margin-bottom: 6px;">目标目录</label>
+                <label style="margin-bottom: 6px;">
+                  目标根目录
+                  <span class="lbl-hint">各归档会落到它下面的同名子目录</span>
+                </label>
                 <el-input
                   v-model="programTargetDir"
                   placeholder="留空则用默认落点"
@@ -495,6 +540,9 @@
                   <template #prepend>解压到</template>
                 </el-input>
                 <div v-if="targetDirError" class="field-error">{{ targetDirError }}</div>
+                <div v-else-if="programResolvedTargetDir" class="tip">
+                  当前归档将解压到 <code>{{ programResolvedTargetDir }}</code>
+                </div>
               </div>
             </div>
 
@@ -809,20 +857,21 @@
       align-center
     >
       <div class="pv-hd">
-        即将把归档 <code>{{ programsPreview.archivePath }}</code> 解压到
+        即将把归档 <code>{{ programsPreview.archivePath }}</code>
+        （源目录 <code>{{ programsPreview.leaf }}</code>）解压到
         <code>{{ programsPreview.targetDir }}</code>。
         目标已有的 → 覆盖；目标没有的 → 新建。
       </div>
 
       <div v-if="previewTargetShifted" class="warn">
-        目标盘与源目录不同：
-        <code>{{ programsSourceDir }}</code> → <code>{{ programsPreview.targetDir }}</code>。
+        目标盘与源目录所在盘不同：
+        <code>{{ programsPreview.baseDir }}</code> → <code>{{ programsPreview.targetDir }}</code>。
         <template v-if="targetDriveLetter === envFallbackDrive">
-          若系统配置里的环境变量指向 <code>{{ programsSourceDrive }}</code>，
-          还原系统配置时会自动改写到 <code>{{ envFallbackDrive }}</code> 的同路径（存在才改）。
+          若系统配置里的环境变量指向源目录所在盘，
+          还原系统配置时会自动改写到 <code>{{ envFallbackDrive }}</code> 盘的同路径（存在才改）。
         </template>
         <template v-else>
-          环境变量指向 <code>{{ programsSourceDrive }}</code> 的路径
+          环境变量指向源目录所在盘的路径
           <b>不会</b>被自动改写到 <code>{{ targetDriveLetter }}</code> ——
           路径兜底只支持改写到 <code>{{ envFallbackDrive }}</code> 盘，还原系统配置后需人工调整。
         </template>
@@ -868,7 +917,7 @@
     >
       <div class="pv-hd">
         备份前检测到 <b>{{ programsProcessList.length }}</b> 个
-        从 <code>{{ programsSourceDir }}</code> 启动的进程正在运行。
+        从程序目录启动的进程正在运行。
         这些程序打开的 <code>*.exe</code> 在备份期间可能被锁，
         杀进程会丢失未保存的工作，请确认后再继续。
       </div>
@@ -876,6 +925,7 @@
       <el-table :data="programsProcessList" size="small" max-height="320" border>
         <el-table-column prop="pid" label="PID" width="80" />
         <el-table-column prop="name" label="程序" min-width="120" />
+        <el-table-column prop="source" label="所属目录" width="120" />
         <el-table-column prop="memoryMB" label="内存" width="90">
           <template #default="{ row }">{{ row.memoryMB }} MB</template>
         </el-table-column>
@@ -885,6 +935,8 @@
       <div class="warn">
         <b>关闭进程</b> = Stop-Process -Force（按路径精确匹配，仅杀当前用户能杀的）。
         杀不掉的多半是权限不足，会留在「剩余进程」里继续展示。
+        <br />
+        pc-migrate 自身（当前正在运行的那个）已被自动排除，不会被自己杀掉。
       </div>
 
       <template #footer>
@@ -982,6 +1034,7 @@ import {
   PreviewHomeRestore,
   ListHomeBackups,
   BackupPrograms,
+  ListProgramSources,
   ListProgramBackups,
   ListProgramDrives,
   DefaultProgramRestoreDir,
@@ -996,9 +1049,9 @@ import {
   RestoreSystem,
 } from './wailsjs/go/main/App'
 
-// 程序目录还原：源目录与兜底盘符（与 Go 侧 core/pathfix.go 保持一致）
-const programsSourceDir = 'D:\\application'
-const programsSourceDrive = 'D:'
+// 程序目录：源目录清单与路径兜底盘符由后端 core/programbackup.go 决定，
+// 前端不再硬编码任何盘符，避免两边不一致。
+// envFallbackDrive 必须与 Go 侧 core/pathfix.go 的兜底盘保持一致。
 const envFallbackDrive = 'D:'
 
 // 计划任务备份：固定只备份 my_task 任务组（避免误选）
@@ -1061,12 +1114,15 @@ const homePreview = ref({
 })
 
 // ============ 程序目录（tar）相关状态 ============
+// 源目录清单由后端下发（core.ListProgramSources），前端不硬编码盘符。
+const programSources = ref([])
 const programsBackups = ref([])
 const loadingProgramBackups = ref(false)
 const programsBackingUp = ref(false)
 const programsBackupMsg = ref('')
 const programsBackupOK = ref(false)
 const programsBackupErrors = ref([])
+const programsBackupResults = ref([]) // 每个源目录一条打包结果
 const programsRestorePath = ref('')
 const programsRestoring = ref(false)
 const programsRestoreMsg = ref('')
@@ -1098,11 +1154,50 @@ const programTargetDir = ref('')
 const programDefaultDir = ref('')
 const targetDirError = ref('') // 手输目标目录非法时的提示
 
-// 目标盘符（"E:"）+ 是否与源目录所在盘不同
+// 目标盘符（"D:"）+ 是否与所有源目录所在盘都不同
 const targetDriveLetter = computed(() => (programTargetDrive.value || '').toUpperCase())
+
+// 所有源目录所在的盘符集合（大写 "D:" 形式）
+const programSourceDrives = computed(() => {
+  const set = new Set()
+  for (const s of programSources.value) {
+    const m = /^\s*([A-Za-z]):/.exec(s.dir || '')
+    if (m) set.add(m[1].toUpperCase() + ':')
+  }
+  return set
+})
+
 const previewTargetShifted = computed(
-  () => !!targetDriveLetter.value && targetDriveLetter.value !== programsSourceDrive
+  () => !!targetDriveLetter.value && !programSourceDrives.value.has(targetDriveLetter.value)
 )
+
+// 按源目录分组后的归档列表，供「当前备份」下拉按组展示
+const programArchiveGroups = computed(() => {
+  const groups = []
+  const index = new Map()
+  for (const b of programsBackups.value || []) {
+    const leaf = b.leaf || '?'
+    if (!index.has(leaf)) {
+      index.set(leaf, { leaf, sourceDir: b.sourceDir, items: [] })
+      groups.push(index.get(leaf))
+    }
+    index.get(leaf).items.push(b)
+  }
+  return groups
+})
+
+// 当前选中的归档（决定还原落点的末段目录名）
+const selectedProgramArchive = computed(
+  () => programsBackups.value.find((b) => b.path === programsRestorePath.value) || null
+)
+
+// 选中归档在目标根目录下的最终落点
+const programResolvedTargetDir = computed(() => {
+  const base = (programTargetDir.value || '').trim().replace(/[\\/]+$/, '')
+  const leaf = selectedProgramArchive.value?.leaf
+  if (!base || !leaf) return ''
+  return `${base}\\${leaf}`
+})
 
 // ============ 系统配置（环境变量 + Hosts）相关状态 ============
 const systemBackups = ref([])
@@ -1202,13 +1297,26 @@ async function refreshHomeBackups() {
   }
 }
 
+async function refreshProgramSources() {
+  try {
+    programSources.value = (await ListProgramSources()) || []
+  } catch (e) {
+    programSources.value = []
+  }
+}
+
 async function refreshProgramBackups() {
   loadingProgramBackups.value = true
   try {
-    programsBackups.value = (await ListProgramBackups()) || []
-    programsRestorePath.value = programsBackups.value[0]?.path || ''
+    const list = (await ListProgramBackups()) || []
+    programsBackups.value = list
+    // 原选中的归档还在就保持选中，否则回到第一个
+    if (!list.some((b) => b.path === programsRestorePath.value)) {
+      programsRestorePath.value = list[0]?.path || ''
+    }
   } catch (e) {
     programsBackups.value = []
+    programsRestorePath.value = ''
   } finally {
     loadingProgramBackups.value = false
   }
@@ -1230,7 +1338,7 @@ async function refreshProgramDrives() {
       programTargetDrive.value = pick?.letter || ''
     }
     if (!programDefaultDir.value) {
-      programDefaultDir.value = (await DefaultProgramRestoreDir()) || programsSourceDir
+      programDefaultDir.value = (await DefaultProgramRestoreDir()) || `${programTargetDrive.value}\\`
     }
   } catch (e) {
     programDrives.value = []
@@ -1259,6 +1367,7 @@ async function refreshAll() {
     refreshGroups(),
     refreshBackups(),
     refreshHomeBackups(),
+    refreshProgramSources(),
     refreshProgramBackups(),
     refreshSystemBackups(),
   ])
@@ -1437,8 +1546,9 @@ async function doProgramsBackup(skip = false) {
   if (!skip) {
     skipProcessCheck.value = false
     programsChecking.value = true   // 打开按钮 spinner
+    const srcNames = (programSources.value || []).map((s) => s.dir).join('、')
     const toast = ElMessage({
-      message: `正在检测 ${programsSourceDir} 下运行中的进程…`,
+      message: `正在检测 ${srcNames || '程序目录'} 下运行中的进程…`,
       type: 'info',
       duration: 0,                  // 不自动关
       showClose: false,
@@ -1490,11 +1600,13 @@ async function runProgramsBackup() {
   programsBackingUp.value = true
   programsBackupMsg.value = ''
   programsBackupErrors.value = []
+  programsBackupResults.value = []
   try {
     const r = await BackupPrograms()
     programsBackupOK.value = !!r.ok
     programsBackupMsg.value = r.message
     programsBackupErrors.value = r.errors || []
+    programsBackupResults.value = r.results || []
     if (r.ok) {
       ElMessage.success(r.message)
       await refreshProgramBackups()
@@ -1630,13 +1742,13 @@ async function confirmSystemRestore() {
   }
 }
 
-// 盘符切换时同步目标目录。
-// 只有当目标目录还是「某个盘的默认落点」或为空时才跟着变，
+// 盘符切换时同步目标根目录。
+// 只有当目标目录还是「某个盘的根」或为空时才跟着变，
 // 用户手改成自定义目录后不再覆盖。
 watch(programTargetDrive, (letter) => {
   if (!letter) return
-  const looksAuto = !programTargetDir.value || /^[A-Za-z]:\\application$/i.test(programTargetDir.value)
-  if (looksAuto) programTargetDir.value = `${letter}\\application`
+  const looksAuto = !programTargetDir.value || /^[A-Za-z]:\\?$/i.test(programTargetDir.value)
+  if (looksAuto) programTargetDir.value = `${letter}\\`
 })
 
 // 目标目录变化时向后端确认是否合法（C 盘 / 移动盘 / 不存在的盘都会被拒）
@@ -2144,6 +2256,39 @@ body {
 .fixed-group .grp-tip {
   font-size: 12px;
   color: var(--c-text-3);
+}
+
+/* 程序目录：多归档分组选择（每个源目录一组，组内单选） */
+.archive-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 240px;
+  overflow: auto;
+}
+.archive-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  background: var(--c-border-soft);
+  border: 1px dashed var(--c-divider);
+  border-radius: var(--r-md);
+}
+.archive-group .grp-name {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-primary);
+  background: rgba(79, 70, 229, 0.10);
+  padding: 2px 9px;
+  border-radius: 5px;
+}
+.archive-group .grp-tip {
+  font-size: 12px;
+  color: var(--c-text-3);
+  margin-left: 8px;
 }
 
 /* 任务分组概览：列出机器上所有组，仅 my_task 会被备份 */

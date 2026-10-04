@@ -5,6 +5,7 @@ export namespace core {
 	    name: string;
 	    path: string;
 	    memoryMB: number;
+	    source: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppProcessInfo(source);
@@ -16,6 +17,7 @@ export namespace core {
 	        this.name = source["name"];
 	        this.path = source["path"];
 	        this.memoryMB = source["memoryMB"];
+	        this.source = source["source"];
 	    }
 	}
 	export class AppProcessesResult {
@@ -102,6 +104,22 @@ export namespace core {
 	        this.pathLost = source["pathLost"];
 	    }
 	}
+	export class ProgramTarget {
+	    leaf: string;
+	    targetDir: string;
+	    exists: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProgramTarget(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.leaf = source["leaf"];
+	        this.targetDir = source["targetDir"];
+	        this.exists = source["exists"];
+	    }
+	}
 	export class DriveInfo {
 	    letter: string;
 	    root: string;
@@ -109,10 +127,9 @@ export namespace core {
 	    driveType: string;
 	    totalBytes: number;
 	    freeBytes: number;
-	    targetDir: string;
+	    targets: ProgramTarget[];
 	    default: boolean;
 	    suggested: boolean;
-	    hasAppDir: boolean;
 	    note: string;
 	
 	    static createFrom(source: any = {}) {
@@ -127,12 +144,29 @@ export namespace core {
 	        this.driveType = source["driveType"];
 	        this.totalBytes = source["totalBytes"];
 	        this.freeBytes = source["freeBytes"];
-	        this.targetDir = source["targetDir"];
+	        this.targets = this.convertValues(source["targets"], ProgramTarget);
 	        this.default = source["default"];
 	        this.suggested = source["suggested"];
-	        this.hasAppDir = source["hasAppDir"];
 	        this.note = source["note"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class EnvPathItem {
 	    scope: string;
@@ -426,6 +460,8 @@ export namespace core {
 	}
 	export class ProgramBackupInfo {
 	    filename: string;
+	    leaf: string;
+	    sourceDir: string;
 	    path: string;
 	    size: number;
 	    modTime: string;
@@ -437,19 +473,44 @@ export namespace core {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.filename = source["filename"];
+	        this.leaf = source["leaf"];
+	        this.sourceDir = source["sourceDir"];
 	        this.path = source["path"];
 	        this.size = source["size"];
 	        this.modTime = source["modTime"];
 	    }
 	}
-	export class ProgramBackupResult {
+	export class ProgramSourceBackupResult {
+	    leaf: string;
+	    sourceDir: string;
 	    ok: boolean;
 	    message: string;
-	    sourceDir: string;
 	    archivePath: string;
 	    size: number;
 	    duration: string;
+	    errors: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ProgramSourceBackupResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.leaf = source["leaf"];
+	        this.sourceDir = source["sourceDir"];
+	        this.ok = source["ok"];
+	        this.message = source["message"];
+	        this.archivePath = source["archivePath"];
+	        this.size = source["size"];
+	        this.duration = source["duration"];
+	        this.errors = source["errors"];
+	    }
+	}
+	export class ProgramBackupResult {
+	    ok: boolean;
+	    message: string;
 	    tarPath: string;
+	    results: ProgramSourceBackupResult[];
 	    errors: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -460,13 +521,28 @@ export namespace core {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ok = source["ok"];
 	        this.message = source["message"];
-	        this.sourceDir = source["sourceDir"];
-	        this.archivePath = source["archivePath"];
-	        this.size = source["size"];
-	        this.duration = source["duration"];
 	        this.tarPath = source["tarPath"];
+	        this.results = this.convertValues(source["results"], ProgramSourceBackupResult);
 	        this.errors = source["errors"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ProgramPreviewItem {
 	    relativePath: string;
@@ -488,6 +564,8 @@ export namespace core {
 	}
 	export class ProgramPreviewResult {
 	    archivePath: string;
+	    baseDir: string;
+	    leaf: string;
 	    targetDir: string;
 	    items: ProgramPreviewItem[];
 	    totalSize: number;
@@ -503,6 +581,8 @@ export namespace core {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.archivePath = source["archivePath"];
+	        this.baseDir = source["baseDir"];
+	        this.leaf = source["leaf"];
 	        this.targetDir = source["targetDir"];
 	        this.items = this.convertValues(source["items"], ProgramPreviewItem);
 	        this.totalSize = source["totalSize"];
@@ -534,6 +614,8 @@ export namespace core {
 	    ok: boolean;
 	    message: string;
 	    archivePath: string;
+	    baseDir: string;
+	    leaf: string;
 	    targetDir: string;
 	    fileCount: number;
 	    errors: string[];
@@ -547,11 +629,33 @@ export namespace core {
 	        this.ok = source["ok"];
 	        this.message = source["message"];
 	        this.archivePath = source["archivePath"];
+	        this.baseDir = source["baseDir"];
+	        this.leaf = source["leaf"];
 	        this.targetDir = source["targetDir"];
 	        this.fileCount = source["fileCount"];
 	        this.errors = source["errors"];
 	    }
 	}
+	
+	export class ProgramSourceInfo {
+	    leaf: string;
+	    dir: string;
+	    exists: boolean;
+	    tarPath: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProgramSourceInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.leaf = source["leaf"];
+	        this.dir = source["dir"];
+	        this.exists = source["exists"];
+	        this.tarPath = source["tarPath"];
+	    }
+	}
+	
 	export class RestoreResult {
 	    ok: boolean;
 	    message: string;

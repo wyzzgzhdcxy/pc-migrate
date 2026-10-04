@@ -16,27 +16,45 @@ import (
 
 // ==================== 程序目录快速备份（tar） ====================
 //
-// 用户指定的程序目录用 tar 命令打包备份（无压缩，追求速度）：
+// 多个程序源目录，每个各自打一个 tar 归档（无压缩，追求速度）：
 //
-//	源目录：   D:\application
-//	备份目录： <exe-dir>\backup\application\
-//	归档文件： <备份目录>\application_<时间戳>.tar
+//	源目录：   D:\application   D:\app_mgr
+//	备份目录： <exe-dir>\backup\application\   <exe-dir>\backup\app_mgr\
+//	归档文件： <备份目录>\<Leaf>_<时间戳>.tar
 //
 // Windows 10 1803+ 自带 tar.exe（libarchive 的 bsdtar）位于
 // C:\Windows\System32\tar.exe，无需额外安装。
 
-const (
-	programsSubdirName = "application"
-	defaultProgramsSrc  = `D:\application`
+// programsSource 一个参与备份的程序源目录。
+type programsSource struct {
+	// Leaf 盘符之外的末段目录名，兼作备份子目录名与还原落点末段名。
+	Leaf string
+	// Dir 源目录绝对路径。
+	Dir string
+}
 
-	// programsDirLeaf application 这一层的目录名（盘符之外的部分）。
-	// 源目录 D:\application → 盘符无关的末段 "application"。
-	programsDirLeaf = "application"
-)
+// programSources 参与备份的程序目录清单。
+//
+// 每个源目录独立成一个 tar。还原时按归档所在的备份子目录决定落点末段，
+// 因此「源目录在哪个盘」与「还原到哪个盘」互不影响。
+var programSources = []programsSource{
+	{Leaf: "application", Dir: `D:\application`},
+	{Leaf: "app_mgr", Dir: `D:\app_mgr`},
+}
 
-// programsBackupDir 返回 application 备份目录路径。
-func programsBackupDir() string {
-	return filepath.Join(BackupRoot, programsSubdirName)
+// programsBackupDir 返回某个源目录（按 Leaf）的备份目录路径。
+func programsBackupDir(leaf string) string {
+	return filepath.Join(BackupRoot, leaf)
+}
+
+// programSourceByLeaf 按 Leaf 找源目录定义。
+func programSourceByLeaf(leaf string) (programsSource, bool) {
+	for _, s := range programSources {
+		if strings.EqualFold(s.Leaf, leaf) {
+			return s, true
+		}
+	}
+	return programsSource{}, false
 }
 
 // ==================== 还原目标盘符 ====================
@@ -63,19 +81,25 @@ const (
 	driveTypeRAM       = "内存盘"
 )
 
+// ProgramTarget 某个源目录在目标盘上的落点。
+type ProgramTarget struct {
+	Leaf      string `json:"leaf"`      // 末段目录名，如 "application"
+	TargetDir string `json:"targetDir"` // 该盘上的完整落点，如 "D:\application"
+	Exists    bool   `json:"exists"`    // 落点目录是否已存在
+}
+
 // DriveInfo 一个可选盘符（供还原时选择解压目标）。
 type DriveInfo struct {
-	Letter     string `json:"letter"`     // 盘符，如 "E:"
-	Root       string `json:"root"`       // 根路径，如 "E:\"
-	Label      string `json:"label"`      // 卷标，空则显示为「本地磁盘」
-	DriveType  string `json:"driveType"`  // 固定 / 可移动 / 网络 / 光驱 / 内存盘
-	TotalBytes int64  `json:"totalBytes"` // 总容量
-	FreeBytes  int64  `json:"freeBytes"`  // 剩余空间
-	TargetDir  string `json:"targetDir"`  // 还原落点，如 "D:\application"
-	Default    bool   `json:"default"`    // 是否为源目录所在盘（首选）
-	Suggested  bool   `json:"suggested"`  // 源盘不可用时的推荐盘（有足够空间且同级目录存在）
-	HasAppDir  bool   `json:"hasAppDir"`  // 该盘下 application 目录已存在
-	Note       string `json:"note"`       // 附加说明（推荐理由 / 空间不足等）
+	Letter     string          `json:"letter"`     // 盘符，如 "D:"
+	Root       string          `json:"root"`       // 根路径，如 "D:\"
+	Label      string          `json:"label"`      // 卷标，空则显示为「本地磁盘」
+	DriveType  string          `json:"driveType"`  // 固定 / 可移动 / 网络 / 光驱 / 内存盘
+	TotalBytes int64           `json:"totalBytes"` // 总容量
+	FreeBytes  int64           `json:"freeBytes"`  // 剩余空间
+	Targets    []ProgramTarget `json:"targets"`    // 各源目录在该盘上的落点
+	Default    bool            `json:"default"`    // 是否为某个源目录所在盘（首选）
+	Suggested  bool            `json:"suggested"`  // 源盘不可用时的推荐盘（落点已存在）
+	Note       string          `json:"note"`       // 附加说明（推荐理由 / 空间不足等）
 }
 
 // isUsableTargetDrive 判断某盘是否可作为程序目录还原的落点。
@@ -149,20 +173,22 @@ func splitDrive(p string) (drive, rest string, ok bool) {
 	return strings.ToUpper(m[1]) + ":", m[2], true
 }
 
-// sourceDirDrive 返回源目录（D:\application）所在盘符；解析失败时回退 C:。
-func sourceDirDrive() string {
-	d, _, ok := splitDrive(defaultProgramsSrc)
-	if !ok {
-		return "C:"
+// sourceDrives 返回所有源目录所在的盘符集合（大写 "D:" 形式）。
+func sourceDrives() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range programSources {
+		if d, _, ok := splitDrive(s.Dir); ok {
+			out[d] = true
+		}
 	}
-	return d
+	return out
 }
 
-// targetDirOnDrive 把源目录的「盘符 + 末段目录名」映射到指定盘符。
-// D:\application + "E:" → E:\application
-func targetDirOnDrive(letter string) string {
+// targetDirOnDrive 把源目录末段名（leaf）映射到指定盘符。
+// leaf="application" + "D:" → D:\application
+func targetDirOnDrive(letter, leaf string) string {
 	letter = normalizeDrive(letter)
-	return filepath.Join(letter+`\`, programsDirLeaf)
+	return filepath.Join(letter+`\`, leaf)
 }
 
 // normalizeDrive 把 "e" / "e:" / "e:\" 统一成 "E:"。
@@ -239,7 +265,7 @@ func ListProgramDrives(archSize int64) []DriveInfo {
 		return fallbackDrives(archSize)
 	}
 
-	srcDrive := sourceDirDrive()
+	srcDrives := sourceDrives()
 	need := archSize + 1024*1024*1024 // 归档大小 + 1GB 余量
 
 	var out []DriveInfo
@@ -267,13 +293,18 @@ func ListProgramDrives(archSize int64) []DriveInfo {
 			DriveType:  r.DriveType,
 			TotalBytes: r.Total,
 			FreeBytes:  r.Free,
-			TargetDir:  targetDirOnDrive(letter),
 		}
-		di.HasAppDir = exists(di.TargetDir)
+		anyExists := false
+		for _, s := range programSources {
+			t := ProgramTarget{Leaf: s.Leaf, TargetDir: targetDirOnDrive(letter, s.Leaf)}
+			t.Exists = exists(t.TargetDir)
+			anyExists = anyExists || t.Exists
+			di.Targets = append(di.Targets, t)
+		}
 
 		enough := di.FreeBytes >= need
 		switch {
-		case letter == srcDrive:
+		case srcDrives[letter]:
 			di.Default = true
 			di.Note = "源目录所在盘（与源机一致）"
 		case !enough:
@@ -282,8 +313,8 @@ func ListProgramDrives(archSize int64) []DriveInfo {
 			} else {
 				di.Note = "剩余空间偏小"
 			}
-		case di.HasAppDir:
-			// 已有 application 目录的盘优先，说明它本来就是程序盘
+		case anyExists:
+			// 已有同名落点目录的盘优先，说明它本来就是程序盘
 			if pickBest == nil {
 				cand := di
 				pickBest = &cand
@@ -333,19 +364,27 @@ func ListProgramDrives(archSize int64) []DriveInfo {
 	return out
 }
 
-// fallbackDrives PowerShell 不可用时的兜底：只用源盘（本地盘且非 C 就采纳）。
+// fallbackDrives PowerShell 不可用时的兜底：只用源目录所在盘（本地盘且非 C 就采纳）。
 func fallbackDrives(archSize int64) []DriveInfo {
-	src := sourceDirDrive()
-	if isUsableTargetDrive(src, driveTypeFixed) {
+	var out []DriveInfo
+	for src := range sourceDrives() {
+		if !isUsableTargetDrive(src, driveTypeFixed) {
+			continue
+		}
 		di := DriveInfo{
 			Letter:    src,
 			Root:      src + `\`,
 			DriveType: driveTypeFixed,
-			TargetDir: targetDirOnDrive(src),
+			Default:   true,
 		}
-		di.HasAppDir = exists(di.TargetDir)
-		di.Default = true
-		if di.HasAppDir {
+		anyExists := false
+		for _, s := range programSources {
+			t := ProgramTarget{Leaf: s.Leaf, TargetDir: targetDirOnDrive(src, s.Leaf)}
+			t.Exists = exists(t.TargetDir)
+			anyExists = anyExists || t.Exists
+			di.Targets = append(di.Targets, t)
+		}
+		if anyExists {
 			di.Note = "源目录所在盘"
 		} else {
 			di.Note = "源目录所在盘（未确认存在）"
@@ -353,24 +392,27 @@ func fallbackDrives(archSize int64) []DriveInfo {
 		if archSize == 0 {
 			di.Note += " · 未检测容量"
 		}
-		return []DriveInfo{di}
+		out = append(out, di)
 	}
-	return nil
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Letter < out[j].Letter })
+	return out
 }
 
-// DefaultProgramRestoreDir 返回还原的默认落点：
-// 源盘在线用源盘，否则用推荐的固定盘；都没有就返回空串。
+// DefaultProgramRestoreDir 返回还原的默认**根目录**（通常就是盘根，如 `D:\`）。
+//
+// 各源目录的最终落点由 PreviewProgramRestore / RestorePrograms
+// 拼上「归档所属的 Leaf」得到（`D:\` + `application` → `D:\application`）。
 //
 // 注意：C 盘与可移动盘永远不会成为默认落点。
 func DefaultProgramRestoreDir() string {
 	for _, d := range ListProgramDrives(0) {
 		if d.Default {
-			return d.TargetDir
+			return d.Root
 		}
 	}
 	for _, d := range ListProgramDrives(0) {
 		if d.Suggested {
-			return d.TargetDir
+			return d.Root
 		}
 	}
 	return ""
@@ -397,7 +439,7 @@ type TargetCheck struct {
 	Reason string `json:"reason"` // 拒绝原因（允许时为空）
 }
 
-// ValidateProgramTarget 校验一个还原目标目录是否允许。
+// ValidateProgramTarget 校验一个还原目标**根目录**是否允许。
 //
 // 允许的输入：
 //   - 本地固定盘所在目录（盘符非 C）
@@ -416,7 +458,7 @@ func ValidateProgramTarget(target string) (bool, string) {
 	}
 	letter, _, ok := splitDrive(target)
 	if !ok {
-		return false, "目标必须是带盘符的绝对路径，例如 D:\\application"
+		return false, "目标必须是带盘符的绝对路径，例如 D:\\"
 	}
 	if letter == "C:" {
 		return false, "不能还原到 C 盘（系统盘）"
@@ -435,22 +477,48 @@ func ValidateProgramTarget(target string) (bool, string) {
 	return true, ""
 }
 
-// resolveProgramTarget 校正用户传入的还原目标目录。
+// resolveProgramBase 校正用户传入的还原目标**根目录**。
 //
 // 接受两种输入：
-//   - 完整目录（"D:\application"）
+//   - 完整根目录（"D:\" / "D:\tools"）
 //   - 只给盘符（"D:" / "d" / "D:\"）
 //
-// 空值 → 返回默认落点。只给盘符时按源目录末段拼出 "X:\application"。
-func resolveProgramTarget(target string) string {
+// 空值 → 返回默认根目录（通常是源目录所在盘根）。只给盘符时补成 "X:\"。
+//
+// 各源目录的最终落点由 restoreDirFor 再拼上 Leaf 得到，
+// 所以这里返回的根目录不含 application / app_mgr 这类末段。
+func resolveProgramBase(target string) string {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return DefaultProgramRestoreDir()
 	}
 	if d, rest, ok := splitDrive(target); ok && strings.TrimRight(rest, `\/`) == "" {
-		return targetDirOnDrive(d)
+		return normalizeDrive(d) + `\`
 	}
 	return filepath.Clean(target)
+}
+
+// restoreDirFor 把目标根目录与归档所属的 Leaf 拼成最终落点。
+// base="D:\" + "app_mgr" → D:\app_mgr
+func restoreDirFor(base, leaf string) string {
+	base = strings.TrimSpace(base)
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, leaf)
+}
+
+// leafOfArchive 从归档路径反推它属于哪个源目录（Leaf）。
+//
+// 约定：归档放在 <BackupRoot>\<Leaf>\<Leaf>_<时间戳>.tar，
+// 因此父目录名就是 Leaf。父目录不在已知清单里时返回空串，
+// 调用方据此拒绝（避免把归档解压到错误位置）。
+func leafOfArchive(archivePath string) string {
+	leaf := filepath.Base(filepath.Dir(archivePath))
+	if _, ok := programSourceByLeaf(leaf); !ok {
+		return ""
+	}
+	return leaf
 }
 
 // FixProgramPathInText 对文本里的所有绝对路径做跨盘符兜底：
@@ -505,16 +573,25 @@ func findTar() string {
 
 // ==================== 数据类型 ====================
 
-// ProgramBackupResult 备份结果。
-type ProgramBackupResult struct {
-	OK          bool   `json:"ok"`
-	Message     string `json:"message"`
-	SourceDir   string `json:"sourceDir"`   // 源目录
-	ArchivePath string `json:"archivePath"` // 生成的 .tar 路径
-	Size        int64  `json:"size"`        // 字节
-	Duration    string `json:"duration"`    // 耗时
-	TarPath     string `json:"tarPath"`     // 用到的 tar.exe 路径
+// ProgramSourceBackupResult 单个源目录的打包结果。
+type ProgramSourceBackupResult struct {
+	Leaf        string   `json:"leaf"`        // 末段目录名，如 "application"
+	SourceDir   string   `json:"sourceDir"`   // 源目录
+	OK          bool     `json:"ok"`
+	Message     string   `json:"message"`
+	ArchivePath string   `json:"archivePath"` // 生成的 .tar 路径
+	Size        int64    `json:"size"`        // 字节
+	Duration    string   `json:"duration"`    // 耗时
 	Errors      []string `json:"errors"`
+}
+
+// ProgramBackupResult 备份结果（每个源目录一条）。
+type ProgramBackupResult struct {
+	OK      bool                        `json:"ok"`      // 全部成功才为 true
+	Message string                      `json:"message"` // 汇总
+	TarPath string                      `json:"tarPath"` // 用到的 tar.exe 路径
+	Results []ProgramSourceBackupResult `json:"results"` // 每个源目录一条
+	Errors  []string                    `json:"errors"`  // 汇总各源的错误
 }
 
 // ProgramRestoreResult 还原结果。
@@ -522,14 +599,18 @@ type ProgramRestoreResult struct {
 	OK          bool   `json:"ok"`
 	Message     string `json:"message"`
 	ArchivePath string `json:"archivePath"`
-	TargetDir   string `json:"targetDir"`
-	FileCount   int    `json:"fileCount"` // 解压后目标目录的文件数（粗略）
+	BaseDir     string `json:"baseDir"`     // 目标根目录，如 "D:\"
+	Leaf        string `json:"leaf"`        // 归档所属源目录末段名
+	TargetDir   string `json:"targetDir"`   // 最终落点，如 "D:\app_mgr"
+	FileCount   int    `json:"fileCount"`   // 解压后目标目录的文件数（粗略）
 	Errors      []string `json:"errors"`
 }
 
 // ProgramBackupInfo 已存在的 .tar 快照。
 type ProgramBackupInfo struct {
 	Filename  string `json:"filename"`
+	Leaf      string `json:"leaf"`      // 末段目录名，如 "application"
+	SourceDir string `json:"sourceDir"` // 对应的源目录
 	Path      string `json:"path"`
 	Size      int64  `json:"size"`
 	ModTime   string `json:"modTime"`
@@ -546,7 +627,9 @@ type ProgramPreviewItem struct {
 // ProgramPreviewResult 还原预览汇总。
 type ProgramPreviewResult struct {
 	ArchivePath string               `json:"archivePath"`
-	TargetDir   string               `json:"targetDir"`
+	BaseDir     string               `json:"baseDir"`   // 目标根目录
+	Leaf        string               `json:"leaf"`      // 归档所属源目录末段名
+	TargetDir   string               `json:"targetDir"` // 最终落点
 	Items       []ProgramPreviewItem `json:"items"`
 	TotalSize   int64                `json:"totalSize"`
 	FileCount   int                  `json:"fileCount"`
@@ -555,12 +638,13 @@ type ProgramPreviewResult struct {
 	Errors      []string             `json:"errors"` // 目标盘非法 / 归档缺失等
 }
 
-// AppProcessInfo 单个进程信息（从 application 目录下启动的）。
+// AppProcessInfo 单个进程信息（从某个程序源目录下启动的）。
 type AppProcessInfo struct {
 	PID      int    `json:"pid"`
 	Name     string `json:"name"`     // 进程名（不含路径），如 app.exe
 	Path     string `json:"path"`     // 进程可执行文件全路径
 	MemoryMB int    `json:"memoryMB"` // 工作集 / MB
+	Source   string `json:"source"`   // 所属源目录末段名，如 "app_mgr"
 }
 
 // AppProcessesResult 进程检测 / 杀进程结果。
@@ -574,12 +658,11 @@ type AppProcessesResult struct {
 // ==================== 进程检测 / 杀进程 ====================
 
 // listAppProcessesPS PowerShell 脚本：按路径前缀列出进程，输出 JSON。
-// - 应用目录里必须用 ESCAPE 转义掉 PowerShell 的特殊字符，
-//   因为是单引号字符串，反斜杠 / 单引号 / $ 都安全。
+// __SRC__ 不是一个字面目录，而是由 procWhereClausePS 生成的条件体。
 const listAppProcessesPS = `
 $ErrorActionPreference = 'SilentlyContinue'
 Get-Process |
-  Where-Object { $_.Path -and $_.Path -like '__SRC__*' } |
+  Where-Object { $_.Path -and (__SRC__) } |
   Select-Object Id,
                 @{N='Name';E={ $_.ProcessName }},
                 @{N='Path';E={ $_.Path }},
@@ -587,18 +670,19 @@ Get-Process |
   ConvertTo-Json -Compress
 `
 
-// killAppProcessesPS 杀掉 application 目录下的所有进程。
+// killAppProcessesPS 杀掉程序源目录下的所有进程。
 // - 先按路径找进程，逐个 Stop-Process -Force（捕获单个失败，不中断）
 // - 再查剩余，输出剩余进程 JSON
 const killAppProcessesPS = `
 $ErrorActionPreference = 'SilentlyContinue'
+$where = { $_.Path -and (__SRC__) }
 $killed = 0
-foreach ($p in (Get-Process | Where-Object { $_.Path -and $_.Path -like '__SRC__*' })) {
+foreach ($p in (Get-Process | Where-Object $where)) {
     try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; $killed++ } catch {}
 }
 Start-Sleep -Milliseconds 200
 Get-Process |
-  Where-Object { $_.Path -and $_.Path -like '__SRC__*' } |
+  Where-Object $where |
   Select-Object Id,
                 @{N='Name';E={ $_.ProcessName }},
                 @{N='Path';E={ $_.Path }},
@@ -626,14 +710,68 @@ func psBytes(script string) ([]byte, error) {
 	return out, nil
 }
 
-// ListRunningAppProcesses 列出当前 application 目录下正在运行的进程。
+// psQuote 把字符串安全地包成 PowerShell 单引号字面量（内部单引号需加倍）。
+// PowerShell 反斜杠不是转义符，路径里的 \ 原样保留即可。
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// procWhereClausePS 生成进程过滤的条件体：路径命中任一程序源目录，且不是本程序自身。
+//
+// **自身排除是必须的**：生产部署后 exe 就跑在 D:\app_mgr\my\pc-migrate.exe，
+// 而 D:\app_mgr 是备份源目录之一。不排除的话点一次「关闭进程并备份」，
+// 会先把正在执行备份的 pc-migrate 自己杀掉。两道保险：
+//   - 按 PID：__SELF_PID__ 是 Go 进程自身的 PID
+//     （PowerShell 是子进程，脚本里的 $PID 拿不到父进程）
+//   - 按路径：__SELF_EXE__ 是本 exe 的绝对路径
+func procWhereClausePS() string {
+	var hit []string
+	for _, s := range programSources {
+		hit = append(hit, "$_.Path -like "+psQuote(s.Dir+`\*`))
+	}
+	if len(hit) == 0 {
+		return "$false"
+	}
+	return fmt.Sprintf("(%s) -and ($_.Id -ne __SELF_PID__) -and ($_.Path -ne __SELF_EXE__)",
+		strings.Join(hit, " -or "))
+}
+
+// fillProcScript 把条件体、自身 PID、自身 exe 路径填进 PowerShell 模板。
+func fillProcScript(tpl string) string {
+	selfExe := ""
+	if p, err := os.Executable(); err == nil {
+		selfExe = p
+	}
+	script := strings.ReplaceAll(tpl, "__SRC__", procWhereClausePS())
+	script = strings.ReplaceAll(script, "__SELF_PID__", strconv.Itoa(os.Getpid()))
+	script = strings.ReplaceAll(script, "__SELF_EXE__", psQuote(selfExe))
+	return script
+}
+
+// sourceOfPath 判断某个可执行文件路径属于哪个源目录（按最长前缀匹配）。
+// 不属于任何源目录时返回空串。
+func sourceOfPath(p string) string {
+	lp := strings.ToLower(strings.TrimSpace(p))
+	best, bestLeaf := "", ""
+	for _, s := range programSources {
+		ld := strings.ToLower(strings.TrimRight(s.Dir, `\/`))
+		if ld == "" {
+			continue
+		}
+		if strings.HasPrefix(lp, ld+`\`) && len(ld) > len(best) {
+			best, bestLeaf = ld, s.Leaf
+		}
+	}
+	return bestLeaf
+}
+
+// ListRunningAppProcesses 列出所有程序源目录下正在运行的进程（不含本程序自身）。
 //
 // 使用 PowerShell Get-Process 按路径前缀过滤（比 taskkill /IM 按文件名稳，
-// 避免 application 里多个同名 exe 误杀）。
+// 避免多个同名 exe 误杀）。
 func ListRunningAppProcesses() AppProcessesResult {
 	res := AppProcessesResult{OK: true}
-	script := strings.ReplaceAll(listAppProcessesPS, "__SRC__", defaultProgramsSrc)
-	out, err := psBytes(script)
+	out, err := psBytes(fillProcScript(listAppProcessesPS))
 	if err != nil {
 		// PowerShell 调用失败（极少）—— 返回空列表，不报错
 		res.Message = "进程检测失败: " + err.Error()
@@ -643,13 +781,12 @@ func ListRunningAppProcesses() AppProcessesResult {
 	return res
 }
 
-// KillAppProcesses 杀掉 application 目录下所有能杀的进程，返回剩余的。
+// KillAppProcesses 杀掉所有程序源目录下能杀的进程（不含本程序自身），返回剩余的。
 //
 // 只杀本用户启动的进程；其它用户启动的会因权限失败，留在 Remaining 里。
 func KillAppProcesses() AppProcessesResult {
 	res := AppProcessesResult{}
-	script := strings.ReplaceAll(killAppProcessesPS, "__SRC__", defaultProgramsSrc)
-	out, err := psBytes(script)
+	out, err := psBytes(fillProcScript(killAppProcessesPS))
 	if err != nil {
 		res.Message = "杀进程失败: " + err.Error()
 		return res
@@ -694,15 +831,17 @@ func parseProcesses(raw []byte, res *AppProcessesResult) {
 			Name:     r.Name,
 			Path:     r.Path,
 			MemoryMB: r.MemoryMB,
+			Source:   sourceOfPath(r.Path),
 		})
 	}
 }
 
-// BackupPrograms 把 D:\application 打包成 tar 归档。
+// BackupPrograms 把所有程序源目录各打一个 tar 归档。
 //
-// 每次备份前先清空 application/ 下所有旧 tar，保证只有一份最新。
+// 每个源目录在打包前先清空自己备份子目录下的旧 tar，保证只保留一份最新；
+// 某个源失败（如目录不存在）不影响其余源继续。
 func BackupPrograms() ProgramBackupResult {
-	res := ProgramBackupResult{SourceDir: defaultProgramsSrc}
+	res := ProgramBackupResult{}
 
 	tarPath := findTar()
 	if tarPath == "" {
@@ -711,14 +850,41 @@ func BackupPrograms() ProgramBackupResult {
 	}
 	res.TarPath = tarPath
 
-	if !exists(defaultProgramsSrc) {
-		res.Message = fmt.Sprintf("源目录 %s 不存在", defaultProgramsSrc)
+	timestamp := time.Now().Format("20060102_150405")
+	var totalSize int64
+	okN := 0
+	for _, s := range programSources {
+		r := backupOneSource(tarPath, s, timestamp)
+		res.Results = append(res.Results, r)
+		res.Errors = append(res.Errors, r.Errors...)
+		if r.OK {
+			okN++
+			totalSize += r.Size
+		}
+	}
+
+	if len(programSources) > 0 && okN == len(programSources) {
+		res.OK = true
+		res.Message = fmt.Sprintf("打包完成：%d 个目录，共 %s", okN, humanSize(totalSize))
+	} else {
+		res.Message = fmt.Sprintf("打包部分失败：%d/%d 个目录成功", okN, len(programSources))
+	}
+	return res
+}
+
+// backupOneSource 把单个源目录打成 tar。
+func backupOneSource(tarPath string, s programsSource, timestamp string) ProgramSourceBackupResult {
+	res := ProgramSourceBackupResult{Leaf: s.Leaf, SourceDir: s.Dir}
+
+	if !exists(s.Dir) {
+		res.Message = fmt.Sprintf("源目录 %s 不存在", s.Dir)
+		res.Errors = append(res.Errors, res.Message)
 		return res
 	}
 
-	dir := programsBackupDir()
+	dir := programsBackupDir(s.Leaf)
 
-	// 0. 清空 application/ 下所有旧 tar，保证只保留一份最新
+	// 清空该源目录下所有旧 tar，保证只保留一份最新
 	if exists(dir) {
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
@@ -730,17 +896,17 @@ func BackupPrograms() ProgramBackupResult {
 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		res.Message = "创建备份目录失败: " + err.Error()
+		res.Errors = append(res.Errors, res.Message)
 		return res
 	}
 
-	timestamp := time.Now().Format("20060102_150405")
-	archiveName := "application_" + timestamp + ".tar"
+	archiveName := s.Leaf + "_" + timestamp + ".tar"
 	archivePath := filepath.Join(dir, archiveName)
 	res.ArchivePath = archivePath
 
 	start := time.Now()
 	// tar -cf <archive> -C <source> .
-	cmd := exec.Command(tarPath, "-cf", archivePath, "-C", defaultProgramsSrc, ".")
+	cmd := exec.Command(tarPath, "-cf", archivePath, "-C", s.Dir, ".")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var out strings.Builder
 	cmd.Stdout = &out
@@ -767,42 +933,73 @@ func BackupPrograms() ProgramBackupResult {
 	}
 	res.Size = fi.Size()
 	res.OK = true
-	res.Message = fmt.Sprintf("打包完成：%s（%s，耗时 %s）",
-		archiveName, humanSize(res.Size), res.Duration)
+	res.Message = fmt.Sprintf("%s → %s（%s，耗时 %s）",
+		s.Dir, archiveName, humanSize(res.Size), res.Duration)
 	return res
 }
 
 // ==================== 列出已有备份 ====================
 
-// ListProgramBackups 列出 application/ 下所有 .tar 快照（按时间倒序）。
+// ListProgramBackups 列出所有源目录备份子目录下的 .tar 快照。
+//
+// 按 programSources 的顺序分组，组内按时间倒序，方便前端按源目录分组展示。
 func ListProgramBackups() []ProgramBackupInfo {
-	dir := programsBackupDir()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
 	var out []ProgramBackupInfo
-	for _, e := range entries {
-		if e.IsDir() {
+	for _, s := range programSources {
+		dir := programsBackupDir(s.Leaf)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		name := e.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".tar") {
-			continue
+		var group []ProgramBackupInfo
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if !strings.HasSuffix(strings.ToLower(name), ".tar") {
+				continue
+			}
+			info := ProgramBackupInfo{
+				Filename:  name,
+				Leaf:      s.Leaf,
+				SourceDir: s.Dir,
+				Path:      filepath.Join(dir, name),
+			}
+			if fi, err := e.Info(); err == nil {
+				info.Size = fi.Size()
+				info.ModTime = fi.ModTime().Format("2006-01-02 15:04:05")
+			}
+			group = append(group, info)
 		}
-		info := ProgramBackupInfo{
-			Filename: name,
-			Path:     filepath.Join(dir, name),
-		}
-		if fi, err := e.Info(); err == nil {
-			info.Size = fi.Size()
-			info.ModTime = fi.ModTime().Format("2006-01-02 15:04:05")
-		}
-		out = append(out, info)
+		sort.SliceStable(group, func(i, j int) bool {
+			return group[i].ModTime > group[j].ModTime
+		})
+		out = append(out, group...)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].ModTime > out[j].ModTime
-	})
+	return out
+}
+
+// ListProgramSources 返回配置中的程序源目录清单（供前端渲染详情卡片）。
+type ProgramSourceInfo struct {
+	Leaf    string `json:"leaf"`    // 末段目录名
+	Dir     string `json:"dir"`     // 源目录绝对路径
+	Exists  bool   `json:"exists"`  // 本机是否存在
+	TarPath string `json:"tarPath"` // 用到的 tar.exe 路径（空表示找不到）
+}
+
+// ListProgramSources 列出参与备份的程序源目录及其本机存在性。
+func ListProgramSources() []ProgramSourceInfo {
+	tarPath := findTar()
+	out := make([]ProgramSourceInfo, 0, len(programSources))
+	for _, s := range programSources {
+		out = append(out, ProgramSourceInfo{
+			Leaf:    s.Leaf,
+			Dir:     s.Dir,
+			Exists:  exists(s.Dir),
+			TarPath: tarPath,
+		})
+	}
 	return out
 }
 
@@ -822,13 +1019,27 @@ var reTarListLine = regexp.MustCompile(
 
 // PreviewProgramRestore 用 tar -tvf 列出归档内容，对比目标位置给出覆盖/新建清单。
 //
-// targetDir 为空时用 DefaultProgramRestoreDir()；只给盘符（"D:"）时按源目录末段推导。
+// targetDir 是**目标根目录**：为空时用 DefaultProgramRestoreDir()，只给盘符（"D:"）
+// 时补成 "D:\"。归档最终解压到 <根目录>\<归档所属 Leaf>，如 D:\app_mgr。
 // 目标盘必须通过 ValidateProgramTarget（本地固定盘且非 C 盘），否则返回 Err 提示。
 func PreviewProgramRestore(archivePath, targetDir string) ProgramPreviewResult {
-	target := resolveProgramTarget(targetDir)
-	out := ProgramPreviewResult{ArchivePath: archivePath, TargetDir: target}
-	if ok, reason := ValidateProgramTarget(target); !ok {
+	base := resolveProgramBase(targetDir)
+	out := ProgramPreviewResult{ArchivePath: archivePath, BaseDir: base}
+
+	leaf := leafOfArchive(archivePath)
+	if leaf == "" {
+		out.Errors = append(out.Errors, "无法识别归档所属的源目录（归档应放在 备份根\\<源目录名>\\ 下）")
+		return out
+	}
+	out.Leaf = leaf
+	out.TargetDir = restoreDirFor(base, leaf)
+
+	if ok, reason := ValidateProgramTarget(base); !ok {
 		out.Errors = append(out.Errors, reason)
+		return out
+	}
+	if out.TargetDir == "" {
+		out.Errors = append(out.Errors, "没有可用的还原目标盘（需要至少一个本地固定盘，且不能是 C 盘）")
 		return out
 	}
 	if !exists(archivePath) {
@@ -863,7 +1074,7 @@ func PreviewProgramRestore(archivePath, targetDir string) ProgramPreviewResult {
 		if strings.HasSuffix(name, "/") {
 			continue
 		}
-		targetPath := filepath.Join(target, filepath.FromSlash(name))
+		targetPath := filepath.Join(out.TargetDir, filepath.FromSlash(name))
 		ex := exists(targetPath)
 
 		action := "新建"
@@ -889,21 +1100,30 @@ func PreviewProgramRestore(archivePath, targetDir string) ProgramPreviewResult {
 
 // ==================== 还原 ====================
 
-// RestorePrograms 把 .tar 解压到目标目录，覆盖现有文件。
+// RestorePrograms 把 .tar 解压到 <目标根目录>\<归档所属 Leaf>，覆盖现有文件。
 //
-// targetDir 为空时用 DefaultProgramRestoreDir()；只给盘符（"D:"）时按源目录末段推导。
-// 目标盘必须通过 ValidateProgramTarget（本地固定盘且非 C 盘），否则直接拒绝。
+// targetDir 是**目标根目录**：为空时用 DefaultProgramRestoreDir()，只给盘符（"D:"）
+// 时补成 "D:\"。目标盘必须通过 ValidateProgramTarget（本地固定盘且非 C 盘），否则直接拒绝。
 func RestorePrograms(archivePath, targetDir string) ProgramRestoreResult {
-	target := resolveProgramTarget(targetDir)
-	res := ProgramRestoreResult{ArchivePath: archivePath, TargetDir: target}
+	base := resolveProgramBase(targetDir)
+	res := ProgramRestoreResult{ArchivePath: archivePath, BaseDir: base}
+
+	leaf := leafOfArchive(archivePath)
+	if leaf == "" {
+		res.Message = "无法识别归档所属的源目录（归档应放在 备份根\\<源目录名>\\ 下）"
+		res.Errors = append(res.Errors, res.Message)
+		return res
+	}
+	res.Leaf = leaf
+	res.TargetDir = restoreDirFor(base, leaf)
 
 	// 后端硬校验：即使前端被绕过（手输路径 / 直接调接口）也不能落到 C 盘或移动盘
-	if ok, reason := ValidateProgramTarget(target); !ok {
+	if ok, reason := ValidateProgramTarget(base); !ok {
 		res.Message = "目标盘不允许：" + reason
 		res.Errors = append(res.Errors, reason)
 		return res
 	}
-	if target == "" {
+	if res.TargetDir == "" {
 		res.Message = "没有可用的还原目标盘（需要至少一个本地固定盘，且不能是 C 盘）"
 		return res
 	}
@@ -919,12 +1139,12 @@ func RestorePrograms(archivePath, targetDir string) ProgramRestoreResult {
 	}
 
 	// 确保目标目录存在
-	if err := os.MkdirAll(target, 0o755); err != nil {
+	if err := os.MkdirAll(res.TargetDir, 0o755); err != nil {
 		res.Message = "目标目录创建失败: " + err.Error()
 		return res
 	}
 
-	cmd := exec.Command(tarPath, "-xf", archivePath, "-C", target)
+	cmd := exec.Command(tarPath, "-xf", archivePath, "-C", res.TargetDir)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	var out strings.Builder
 	cmd.Stdout = &out
@@ -938,7 +1158,7 @@ func RestorePrograms(archivePath, targetDir string) ProgramRestoreResult {
 
 	// 统计解压后文件数（粗略）
 	res.FileCount = 0
-	_ = filepath.WalkDir(target, func(_ string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(res.TargetDir, func(_ string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			res.FileCount++
 		}
@@ -947,6 +1167,6 @@ func RestorePrograms(archivePath, targetDir string) ProgramRestoreResult {
 
 	res.OK = true
 	res.Message = fmt.Sprintf("还原完成：%s -> %s（共 %d 个文件）",
-		filepath.Base(archivePath), target, res.FileCount)
+		filepath.Base(archivePath), res.TargetDir, res.FileCount)
 	return res
 }
