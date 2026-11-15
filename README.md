@@ -1,49 +1,44 @@
 # pc-migrate —— 备份还原工具
 
-Wails v2 + Vue3 + Element Plus 桌面应用。两个功能 Tab：
+Wails v3 + Vue3 + Element Plus 桌面应用。两个功能 Tab：
 
 1. **计划任务** —— 把 Windows 任务计划程序某个分组下的全部任务备份到固定目录，或在新机器上还原回来
 2. **主目录配置** —— 备份当前用户主目录的顶层点开头文件（如 `.gitconfig`、`.bashrc`）和 `.ssh` 整个目录，还原时合并到目标主目录
 
 **备份目录：** exe 所在目录的 `backup\` 子目录（例如 `E:\share\backup\`）。
 首次启动时若不存在会自动创建。
-开发模式（`wails dev`）下回落到 `D:\backup`。
+开发模式（`wails3 dev`）下回落到 `D:\backup`。
 
 ## 快速开始
 
+### 环境要求
+
+| 组件 | 版本 | 说明 |
+|---|---|---|
+| Go | 1.27.4+ | `go.mod` 要求 `go 1.27.4` |
+| wails3 CLI | v3.1.0 | `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0` |
+| Node.js | 20.19+ / 22.12+ | vite 8 的最低要求 |
+| npm | 10+ | 前端依赖安装 |
+
+> Wails v3 不再使用 `wails.json`，改为 **Taskfile.yml + build\config.yml**；
+> 命令从 `wails` 变成 **`wails3`**。
+
 ### 打包（推荐）
 
-#### `script\build.bat`（项目输出到 `E:\application\我的工具箱`）
+#### `scripts\build-local.ps1`（打包 + 部署到 `D:\app_mgr\my`）
 
 构建前会**先杀掉**正在运行的 `pc-migrate.exe`（避免文件被锁），然后构建并
-把产物**原子替换**到 `E:\application\我的工具箱\pc-migrate.exe`。
+把产物复制到部署目录。
 
-```bat
-script\build.bat        :: 构建并复制到 E:\application\我的工具箱，结束暂停
-script\build.bat -y     :: 同上但不暂停，供其他脚本调用
+```powershell
+.\scripts\build-local.ps1                  # 标准打包 + 部署
+.\scripts\build-local.ps1 -SkipFrontend    # 复用已有 frontend\dist，只编 Go
+.\scripts\build-local.ps1 -Clean           # 先清理 bin\ 和 frontend\dist
+.\scripts\build-local.ps1 -NoDeploy        # 只打包不部署
+.\scripts\build-local.ps1 -DeployDir D:\xxx # 自定义部署目录
 ```
 
-脚本流程：杀掉运行中的 `pc-migrate.exe` → `检查/创建 E:\application\我的工具箱`
-→ `wails build`（装前端依赖 + 编前端 + 生成绑定 + 编译 Go）
-→ 校验产物 → **原子替换**到 `E:\application\我的工具箱\pc-migrate.exe`。
-
-输出示例：
-
-```
-[0/5] Checking running process...     Not running
-[1/5] Checking output directory...    Already exists
-[2/5] Building...                     Running: wails build
-[3/5] Verifying artifact...           Found: build\bin\pc-migrate.exe
-[4/5] Copying to E:\application\我的工具箱 ...
-[5/5] Done
-
-  File: E:\application\我的工具箱\pc-migrate.exe
-  Size: 13287936 bytes
-```
-
-脚本以 **UTF-8 + BOM** 保存，Windows 10/11 的 cmd.exe 会自动识别 BOM 按 UTF-8 解析，
-不存在中文编码问题，双击即可执行。
-若 `wails` 不在 PATH，会自动回退到手动构建（`npm run build` + `go build`）。
+部署目录取值优先级：`-DeployDir` 参数 > 环境变量 `app_output_dir` > 兜底 `D:\app_mgr\my`。
 
 #### `build.bat`（项目输出到 `E:\share`）
 
@@ -58,14 +53,31 @@ build.bat -y     :: 同上但不暂停，供其他脚本调用
 
 ```bash
 # 开发模式（带热重载）
-wails dev
+wails3 dev
 
-# 生产构建（输出到 build/bin/）
-wails build
+# 生产构建（输出到 bin\pc-migrate.exe）
+wails3 build
+
+# 只编译 Go，复用已有 frontend\dist
+wails3 task build:nofrontend
 ```
+
+`wails3 build` 走根目录 `Taskfile.yml`，依次执行：
+`go mod tidy` → `npm install` → `wails3 generate bindings` → `vite build`
+→ `wails3 generate syso` → `go build`。
 
 > **还原功能需要管理员权限**，备份不需要。
 > 请以「右键 → 以管理员身份运行」启动，程序会在界面底部显示当前权限状态。
+
+## 单实例
+
+程序内置**单实例**（Wails v3 的 `application.Options.SingleInstance`）：
+
+- 同一台机器只允许一个 `pc-migrate.exe` 在运行，锁标识 `com.wangchaojun.pc-migrate`
+  （Windows 下映射为命名互斥体 `wails-app-com.wangchaojun.pc-migrate-sim`）
+- 再次启动时，第二个进程把启动参数转发给首个实例后**立即退出（exit 0）**
+- 首个实例收到通知后会把窗口**还原并置前**，同时前端弹出「程序已在运行，已切换到当前窗口」
+
 
 ## 界面
 
@@ -334,16 +346,18 @@ HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\<分�
 
 ### Wails 绑定
 
-前端通过官方生成的 `frontend/src/wailsjs/go/main/App.js` 调用，
-结构是 `window['go']['main']['App']['MethodName']`。
-**每次增删 Go 侧的导出方法后，需重新跑一次 `wails dev` 让 Wails 重新生成绑定**，
-否则前端调用不到新方法。
+前端通过 v3 生成的 `frontend/bindings/pc-migrate/app.js` 调用（由
+`wails3 generate bindings` 产出，**勿手改**），绑定目录已 gitignore。
+**每次增删 Go 侧的导出方法后，构建时会自动重新生成绑定**，
+也可手动执行 `wails3 task common:generate:bindings`。
+
+绑定方法名与 Go 方法名一致（`GetGroups`、`Backup` …），调用返回 Promise。
 
 ## 目录结构
 
 ```
 pc-migrate/
-├── main.go                 # Wails 入口 + 暴露给前端的方法
+├── main.go                 # Wails v3 入口（application.New + 单实例）+ 暴露给前端的方法
 ├── core/
 │   ├── registry.go         # 注册表读取、数据结构定义
 │   ├── exec.go             # PowerShell / schtasks 调用、管理员检测
@@ -357,11 +371,18 @@ pc-migrate/
 ├── frontend/
 │   ├── src/
 │   │   ├── App.vue         # 主界面（含四个 Tab）
-│   │   └── wailsjs/        # Wails 自动生成，勿手改
+│   │   └── main.js
+│   ├── bindings/           # wails3 generate bindings 产物（gitignore，勿手改）
 │   └── dist/               # 构建产物（被 embed）
-├── script/
-│   └── build.bat           # 打包脚本：杀进程 + 输出到 E:\application\我的工具箱
-└── wails.json
+├── build/
+│   ├── config.yml          # 产品信息（公司/产品名/版本/标识）
+│   ├── Taskfile.yml        # 通用构建任务（前端 / 绑定 / 开发服务器）
+│   ├── windows/            # Windows 打包任务 + icon.ico + info.json + manifest
+│   └── appicon.png         # 图标源文件
+├── Taskfile.yml            # 根任务：build / build:nofrontend / run / dev
+├── scripts/
+│   └── build-local.ps1     # 打包脚本：构建 + 部署到 D:\app_mgr\my
+└── build.bat               # 旧的分发脚本：输出到 E:\share
 ```
 
 ## 后端方法

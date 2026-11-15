@@ -1,0 +1,44 @@
+version: '3'
+
+vars:
+  APP_NAME: "pc-migrate"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  # 目标 OS，默认跟随宿主；`wails3 build GOOS=...` 可覆盖。
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+
+tasks:
+  build:
+    summary: 构建 Windows 应用（产物在 bin\pc-migrate.exe）
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  build:nofrontend:
+    summary: 只编译 Go（复用已有 frontend\dist，跳过前端构建）
+    cmds:
+      - task: "{{.GOOS}}:build:nofrontend"
+
+  run:
+    summary: 运行已构建的应用
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: 开发模式（前端热重载 + Go 自动重编译）
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  install:frontend:deps:
+    summary: 安装前端依赖
+    cmds:
+      - task: common:install:frontend:deps
+
+  generate:bindings:
+    summary: 重新生成前端绑定
+    cmds:
+      - task: common:generate:bindings

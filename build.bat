@@ -3,8 +3,8 @@ cd /d "%~dp0"
 setlocal
 
 rem ============================================
-rem  pc-migrate build script
-rem  1. wails build (frontend + bindings + Go)
+rem  pc-migrate build script (Wails v3)
+rem  1. wails3 build (frontend + bindings + Go)
 rem  2. copy exe to E:\share
 rem
 rem  Usage:
@@ -20,7 +20,7 @@ if /i "%1"=="-y" set "NOPAUSE=1"
 
 echo.
 echo ============================================
-echo   pc-migrate Build
+echo   pc-migrate Build (Wails v3)
 echo   Output: %OUTDIR%
 echo ============================================
 echo.
@@ -42,16 +42,16 @@ if not exist "%OUTDIR%" (
 rem ---------- 2. build ----------
 echo.
 echo [2/4] Building...
-where wails >nul 2>&1
+where wails3 >nul 2>&1
 if errorlevel 1 goto :manual_build
 
-echo   Running: wails build
-wails build -clean
+echo   Running: wails3 build
+wails3 build
 if errorlevel 1 (
-    echo   wails build failed, falling back to manual build
+    echo   wails3 build failed, falling back to manual build
     goto :manual_build
 )
-set "SRC=build\bin\%APPNAME%.exe"
+set "SRC=bin\%APPNAME%.exe"
 goto :check_built
 
 :manual_build
@@ -64,7 +64,7 @@ if exist node_modules (
 )
 popd
 
-go build -tags desktop,production -ldflags "-H windowsgui" -o "%APPNAME%.exe" .
+go build -tags production -trimpath -ldflags "-w -s -H windowsgui" -o "%APPNAME%.exe" .
 if errorlevel 1 (
     echo   [ERROR] Go build failed
     if "%NOPAUSE%"=="0" pause
@@ -80,7 +80,7 @@ if not exist "%SRC%" (
     echo   [ERROR] Not found: %SRC%
     echo   Existing exe files:
     dir /b *.exe 2>nul
-    dir /b build\bin\*.exe 2>nul
+    dir /b bin\*.exe 2>nul
     if "%NOPAUSE%"=="0" pause
     exit /b 1
 )

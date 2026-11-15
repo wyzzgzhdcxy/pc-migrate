@@ -1009,8 +1009,9 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Events } from '@wailsio/runtime'
 import {
   Clock as IconClock,
   HomeFilled as IconHome,
@@ -1047,7 +1048,7 @@ import {
   ListSystemBackups,
   PreviewSystemRestore,
   RestoreSystem,
-} from './wailsjs/go/main/App'
+} from '../bindings/pc-migrate/app.js'
 
 // 程序目录：源目录清单与路径兜底盘符由后端 core/programbackup.go 决定，
 // 前端不再硬编码任何盘符，避免两边不一致。
@@ -1059,6 +1060,9 @@ const FIXED_BACKUP_GROUP = 'my_task'
 
 const backupDir = ref('D:\\backup')
 const activeTab = ref('tasks')
+
+// 单实例事件（第二个实例启动时由后端转发）取消订阅函数
+let offSecondInstance = null
 
 // ============ 计划任务相关状态 ============
 const backups = ref([])
@@ -1767,6 +1771,10 @@ watch(programTargetDir, async (dir) => {
 })
 
 onMounted(async () => {
+  // 单实例：再次启动程序时，后端会把第二个实例的启动信息转发到这里
+  offSecondInstance = Events.On('app:second-instance', () => {
+    ElMessage.info('程序已在运行，已切换到当前窗口')
+  })
   try {
     backupDir.value = (await GetBackupDir()) || 'D:\\backup'
   } catch (e) {}
@@ -1778,6 +1786,13 @@ onMounted(async () => {
   }
   await refreshHomeInfo()
   await refreshAll()
+})
+
+onUnmounted(() => {
+  if (offSecondInstance) {
+    offSecondInstance()
+    offSecondInstance = null
+  }
 })
 </script>
 
@@ -1913,15 +1928,15 @@ body {
   flex-direction: column;
   min-height: 0;
 }
-.main-tabs :deep(.el-tabs__header) {
+.main-tabs .el-tabs__header {
   margin: 0 6px;
   background: var(--c-bg-elevated);
   border-bottom: 1px solid var(--c-divider);
 }
-.main-tabs :deep(.el-tabs__nav-wrap::after) {
+.main-tabs .el-tabs__nav-wrap::after {
   background-color: transparent;
 }
-.main-tabs :deep(.el-tabs__item) {
+.main-tabs .el-tabs__item {
   height: 46px;
   line-height: 46px;
   font-size: 14px;
@@ -1929,24 +1944,24 @@ body {
   color: var(--c-text-3);
   transition: color .15s;
 }
-.main-tabs :deep(.el-tabs__item:hover) {
+.main-tabs .el-tabs__item:hover {
   color: var(--c-primary);
 }
-.main-tabs :deep(.el-tabs__item.is-active) {
+.main-tabs .el-tabs__item.is-active {
   color: var(--c-primary);
   font-weight: 600;
 }
-.main-tabs :deep(.el-tabs__active-bar) {
+.main-tabs .el-tabs__active-bar {
   background-color: var(--c-primary);
   height: 3px;
   border-radius: 2px;
 }
-.main-tabs :deep(.el-tabs__content) {
+.main-tabs .el-tabs__content {
   flex: 1;
   min-height: 0;
   display: flex;
 }
-.main-tabs :deep(.el-tab-pane) {
+.main-tabs .el-tab-pane {
   flex: 1;
   display: flex;
   min-height: 0;
@@ -1961,7 +1976,7 @@ body {
   color: var(--c-text-3);
   transition: color .15s;
 }
-.main-tabs :deep(.el-tabs__item.is-active) .tab-ico {
+.main-tabs .el-tabs__item.is-active .tab-ico {
   color: var(--c-primary);
 }
 
@@ -2165,14 +2180,14 @@ body {
   border-color: #fecaca;
   background: var(--c-danger-light);
 }
-.drive-item :deep(.el-radio) {
+.drive-item .el-radio {
   display: flex;
   width: 100%;
   height: auto;
   align-items: center;
   margin-right: 0;
 }
-.drive-item :deep(.el-radio__label) {
+.drive-item .el-radio__label {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2223,7 +2238,7 @@ body {
   color: var(--c-danger);
   line-height: 1.6;
 }
-.field .el-input.is-invalid :deep(.el-input__wrapper) {
+.field .el-input.is-invalid .el-input__wrapper {
   box-shadow: 0 0 0 1px var(--c-danger) inset !important;
 }
 
@@ -2587,14 +2602,14 @@ body {
 /* ============================================================
    Element Plus 微调
    ============================================================ */
-.main-tabs :deep(.el-select .el-input__wrapper) {
+.main-tabs .el-select .el-input__wrapper {
   box-shadow: 0 0 0 1px var(--c-border) inset !important;
   transition: box-shadow .15s;
 }
-.main-tabs :deep(.el-select .el-input__wrapper:hover) {
+.main-tabs .el-select .el-input__wrapper:hover {
   box-shadow: 0 0 0 1px #c7d2fe inset !important;
 }
-.main-tabs :deep(.el-select .el-input.is-focus .el-input__wrapper) {
+.main-tabs .el-select .el-input.is-focus .el-input__wrapper {
   box-shadow: 0 0 0 1px var(--c-primary) inset !important;
 }
 </style>

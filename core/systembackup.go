@@ -479,7 +479,7 @@ func fileSizeInt(p string) int {
 // ==================== 列出当前备份 ====================
 
 // ListSystemBackups 始终返回 0 或 1 份（扁平结构，无多版本）。
-// 保留数组形式只是为了与 wailsjs models 兼容。
+// 保留数组形式只是为了与前端生成的 bindings models 兼容。
 func ListSystemBackups() []SystemBackupInfo {
 	dir := systemBackupDir()
 	if !exists(dir) {

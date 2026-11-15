@@ -7,33 +7,60 @@ import (
 
 	"pc-migrate/core"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
-func main() {
-	app := NewApp()
+const (
+	// singleInstanceID 单实例锁标识。Windows 下会映射成命名互斥体
+	// （Local\wails-app-<ID>-sim），同一台机器只允许一个实例在跑。
+	singleInstanceID = "com.wangchaojun.pc-migrate"
 
-	err := wails.Run(&options.App{
-		Title:     "一键换机工具",
-		Width:     1100,
-		Height:    740,
-		MinWidth:  760,
-		MinHeight: 520,
-		AssetServer: &assetserver.Options{
-			Assets: assets,
+	// secondInstanceEvent 第二个实例启动时，由首个实例转发给前端的事件名。
+	secondInstanceEvent = "app:second-instance"
+)
+
+func main() {
+	// mainWindow 需要在单实例回调里被引用，因此先声明再赋值。
+	var mainWindow *application.WebviewWindow
+
+	app := application.New(application.Options{
+		Name:        "一键换机工具",
+		Description: "Windows 计划任务与主目录配置备份/还原工具",
+		Services: []application.Service{
+			application.NewService(NewApp()),
 		},
-		BackgroundColour: &options.RGBA{R: 245, G: 247, B: 250, A: 1},
-		OnStartup:        app.startup,
-		Bind: []interface{}{
-			app,
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: singleInstanceID,
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				log.Printf("[single-instance] 检测到第二个实例启动: args=%v", data.Args)
+				if mainWindow == nil {
+					return
+				}
+				// 把已运行的窗口拉到前台，而不是再开一个窗口。
+				mainWindow.Restore()
+				mainWindow.Focus()
+				mainWindow.EmitEvent(secondInstanceEvent, data.Args)
+			},
 		},
 	})
-	if err != nil {
+
+	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "一键换机工具",
+		Width:            1100,
+		Height:           740,
+		MinWidth:         760,
+		MinHeight:        520,
+		BackgroundColour: application.NewRGB(245, 247, 250),
+		URL:              "/",
+	})
+
+	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -46,8 +73,10 @@ func NewApp() *App {
 	return &App{}
 }
 
-func (a *App) startup(ctx context.Context) {
+// ServiceStartup 是 Wails v3 的服务启动钩子，不会被暴露给前端。
+func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.ctx = ctx
+	return nil
 }
 
 // ==================== 暴露给前端的方法 ====================

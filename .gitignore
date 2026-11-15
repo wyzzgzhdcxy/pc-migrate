@@ -20,8 +20,12 @@ go.work.sum
 # ============================================
 #  Wails 构建产物
 # ============================================
-# wails build 输出（脚本会从这里拷到 E:\application\我的工具箱）
-/build/bin/
+# wails3 build 输出（脚本会从这里拷到部署目录）
+/bin/
+# go build 生成的 Windows 资源文件（构建时临时生成）
+*.syso
+# go-task 缓存目录（wails3 build 生成）
+/.task/
 
 # ============================================
 #  前端
@@ -29,9 +33,8 @@ go.work.sum
 # Vue 依赖与构建产物
 /frontend/node_modules/
 /frontend/dist/
-
-# wails dev 留下的 md5 跟踪文件（不是源）
-/frontend/package.json.md5
+# wails3 generate bindings 生成的绑定（勿手改，构建时自动重生成）
+/frontend/bindings/
 
 # ============================================
 #  IDE / 编辑器
