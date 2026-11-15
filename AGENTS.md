@@ -24,20 +24,11 @@
 
 - 本仓库**没有** `script\build.ps1`，也不使用 wails3，不要调用它们。
 - `script\build.bat` 不带 `-y` 会 `pause`，非交互环境必须带 `-y`。
-- 只有改了 `*.go`、`frontend/`、`wails.json` 才需要构建；纯文档、`.minimax/`、`.gitignore` 改动跳过构建。
+- 只有改了 `*.go`、`frontend/`、`wails.json` 才需要构建；纯文档、`.gitignore` 改动跳过构建。
 - 改 `core/` 后跑一次 `go vet ./...` 和 `go test ./...`。真实磁盘搬移/注册表类用例默认 skip，测试里不要真搬文件或改用户 PATH。
 
 ## 收尾：每次对话结束前必做
 
 1. `git status --short` 先看清单，确认没有临时文件、构建产物（`build/bin/`、`frontend/dist/`、`*.exe`）或凭据（`.env`、token）混进来。
 2. 改了 Go / 前端代码 → 先构建 + 测试。**构建或测试失败就如实报告，不要提交半成品**。
-3. 提交（详细流程见 `.minimax/skills/auto-commit/SKILL.md`，也可直接 `/auto-commit` 手动调用）：
-
-   ```powershell
-   git add -A
-   git commit -m "用一句中文概括本次改动"
-   ```
-
-   commit message 一行中文、动词开头、≤50 字，写"这次改了什么"，不要写"更新代码""修复 bug"这种无信息量的话。
-4. **默认不 push、不建分支、不改 git config、不 amend 历史**，用户明确要求才做。
-5. 回报里给出 commit hash、一句话说明改了什么，以及跳过了什么。
+3. 回报里给出 commit hash、一句话说明改了什么，以及跳过了什么。
