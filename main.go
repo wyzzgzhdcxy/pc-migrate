@@ -26,6 +26,13 @@ func main() {
 	// mainWindow 需要在单实例回调里被引用，因此先声明再赋值。
 	var mainWindow *application.WebviewWindow
 
+	// 共用 WebView2 用户数据目录（UDF）：和自研的其它 Wails 程序指向同一个
+	// 目录，各程序共用同一个浏览器进程，登录态也能互通。
+	udfPath, udfErr := EnsureSharedUserDataDir()
+	if udfErr != nil {
+		log.Printf("[ERROR] %v", udfErr)
+	}
+
 	app := application.New(application.Options{
 		Name:        "一键换机工具",
 		Description: "Windows 计划任务与主目录配置备份/还原工具",
@@ -34,6 +41,10 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
+		},
+		Windows: application.WindowsOptions{
+			// 共用 UDF：%APPDATA%\MySuiteSharedWebView
+			WebviewUserDataPath: udfPath,
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: singleInstanceID,
