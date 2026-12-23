@@ -1,0 +1,75 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+vars:
+  # Docker 镜像（跨平台编译用，本项目只出 Windows 包，保留占位）
+  CROSS_IMAGE: wails-cross
+
+tasks:
+  build:
+    summary: 构建 Windows 应用（含前端）
+    cmds:
+      - task: build:native
+        vars:
+          DEV: '{{.DEV | default "false"}}'
+          EXTRA_TAGS: '{{.EXTRA_TAGS | default ""}}'
+
+  build:nofrontend:
+    summary: 只编译 Go（复用已有 frontend\dist，跳过前端构建）
+    cmds:
+      - task: go:build
+        vars:
+          DEV: '{{.DEV | default "false"}}'
+          EXTRA_TAGS: '{{.EXTRA_TAGS | default ""}}'
+
+  build:native:
+    summary: 用原生 Go 编译 Windows 可执行文件（含前端构建）
+    internal: true
+    deps:
+      - task: common:go:mod:tidy
+      - task: common:build:frontend
+        vars:
+          DEV:
+            ref: .DEV
+    cmds:
+      - task: go:build
+        vars:
+          DEV:
+            ref: .DEV
+          EXTRA_TAGS:
+            ref: .EXTRA_TAGS
+
+  go:build:
+    summary: 生成 syso 并编译 Windows 可执行文件
+    internal: true
+    cmds:
+      - task: generate:syso
+        vars:
+          ARCH: '{{.ARCH}}'
+      - 'go build {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
+      - cmd: powershell Remove-item *.syso
+        platforms: [windows]
+      - cmd: rm -f *.syso
+        platforms: [linux, darwin]
+    vars:
+      BUILD_FLAGS: '{{if eq .DEV "true"}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}}'
+      ARCH: '{{.ARCH | default ARCH}}'
+    env:
+      GOOS: windows
+      CGO_ENABLED: '{{.CGO_ENABLED | default "0"}}'
+      GOARCH: '{{.ARCH | default ARCH}}'
+
+  generate:syso:
+    summary: 生成 Windows .syso（图标 + 版本信息）
+    dir: build
+    cmds:
+      - wails3 generate syso -arch {{.ARCH}} -icon windows/icon.ico -manifest windows/wails.exe.manifest -info windows/info.json -out ../wails_windows_{{.ARCH}}.syso
+    vars:
+      ARCH: '{{.ARCH | default ARCH}}'
+
+  run:
+    summary: 运行已构建的应用
+    cmds:
+      - '{{.BIN_DIR}}/{{.APP_NAME}}.exe'
